@@ -947,7 +947,28 @@ VIEWS.health = () => {
 };
 
 // ---------- spending ----------
-function expensesIn(from, to) { return DB.expenses.filter((e) => e.date >= from && e.date <= to); }
+// Loans live in their own category and never count as spending.
+const isLoan = (e) => /^loans?$/i.test(String(e.category || '').trim());
+function expensesIn(from, to) { return DB.expenses.filter((e) => e.date >= from && e.date <= to && !isLoan(e)); }
+function loanPanel() {
+  const L = DB.expenses.filter(isLoan).sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (!L.length) return '';
+  const tk = todayKey(), paid = L.filter((e) => e.date <= tk), due = L.filter((e) => e.date > tk);
+  const total = sumAmt(L), done = sumAmt(paid), left = total - done, next = due[0];
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const rows = L.map((e, i) => `<tr><td class="g">${i + 1}</td><td class="mono">${MON[+e.date.slice(5, 7) - 1].slice(0, 3)} ${+e.date.slice(8)}, ${e.date.slice(0, 4)}</td><td>${esc(e.item)}</td><td class="small">${e.date <= tk ? 'Paid' : '<span class="faint">Upcoming</span>'}</td><td class="mono r">${money(e.amount)}</td><td class="c"><button class="icon-btn" data-a="delExp" data-id="${e.id}" aria-label="Remove ${esc(e.item)}">${ic('x', 13)}</button></td></tr>`).join('');
+  return `<div class="row-flex" style="margin:22px 0 10px"><h2 class="h2">Loan</h2><span class="small faint">kept out of spending</span></div>
+  <div class="stats">
+    <div class="stat hit"><span class="k">Left to pay</span><span class="v">${money(left)}</span><span class="small faint">${due.length} payment${due.length === 1 ? '' : 's'} to go</span></div>
+    <div class="stat"><span class="k">Paid so far</span><span class="v">${money(done)}</span><span class="small faint">${pct}% of ${money(total)}</span></div>
+    <div class="stat"><span class="k">Next payment</span><span class="v">${next ? money(next.amount) : '—'}</span><span class="small faint">${next ? longDay(next.date) : 'all paid'}</span></div>
+  </div>
+  <div class="sheet"><table><colgroup><col style="width:40px"><col style="width:120px"><col><col style="width:120px"><col style="width:112px"><col style="width:52px"></colgroup>
+    <tr><th class="g">#</th><th>Due</th><th>Payment</th><th>Status</th><th class="r">Amount</th><th></th></tr>
+    ${rows}
+    <tr class="total"><td></td><td colspan="3">Left to pay</td><td class="mono r">${money(left)}</td><td></td></tr>
+  </table></div>`;
+}
 const daysIn = (mk) => { const [y, m] = mk.split('-').map(Number); return new Date(y, m, 0).getDate(); };
 const moneyShort = (n) => { const c = DB.settings.currency || '$'; return n >= 1000 ? c + (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : c + Math.round(n); };
 const niceMax = (v) => { if (v <= 10) return 10; const p = Math.pow(10, Math.floor(Math.log10(v))); const s = [1, 2, 2.5, 5, 10].find((x) => x * p >= v); return s * p; };
@@ -1073,6 +1094,7 @@ VIEWS.spending = () => {
     <section class="dcard"><div class="dh"><h2 class="h3">By card</h2></div>${hbars('card', month, week, prev, total)}</section>
     <section class="dcard span3"><div class="dh"><h2 class="h3">Biggest purchases</h2></div>${biggest.length ? `<div class="bigs">${biggest.map((e, i) => `<div class="big hit"${tip(esc(e.item), [['Amount', `<b>${money(e.amount)}</b>`], ['Date', longDay(e.date)], ['Category', esc(e.category)], ['Card', esc(cardOf(e))], ['Share of month', pctTxt(e.amount, total)]])}><span class="mono faint">${i + 1}</span><span class="big-name">${esc(e.item)}</span><span class="mono small muted">${shortDay(e.date)}</span><span class="small muted">${esc(e.category)}</span><span class="small muted">${esc(cardOf(e))}</span><span class="mono r">${money(e.amount)}</span></div>`).join('')}</div>` : '<div class="faint small">Nothing logged this month.</div>'}</section>
   </div>
+  ${loanPanel()}
   <div class="row-flex" style="margin:22px 0 10px"><h2 class="h2">Transactions</h2>${F ? `<span class="fchip">${esc(fLabel)} · ${shown.length} purchase${shown.length === 1 ? '' : 's'} · ${money(sumAmt(shown))}<button class="icon-btn" data-a="sFiltClear" aria-label="Show all purchases">${ic('x', 12, 2.2)}</button></span>` : ''}</div>
   <div class="sheet"><table><colgroup><col style="width:40px"><col style="width:84px"><col><col style="width:150px"><col style="width:150px"><col style="width:112px"><col style="width:52px"></colgroup>
     <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td><td></td></tr>

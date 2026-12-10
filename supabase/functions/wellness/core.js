@@ -9,6 +9,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const uid = () => Math.random().toString(36).slice(2, 10);
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const r1 = (n) => Math.round(n * 10) / 10;
+const isLoan = (e) => /^loans?$/i.test(String(e.category || '').trim()); // loans never count as spending
 const r2 = (n) => Math.round(n * 100) / 100; // money keeps its cents
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
@@ -231,14 +232,15 @@ function summarize(doc, from, to, tz) {
   foodDays.forEach((x) => { if (doc.burns[x.k] != null) { def += doc.burns[x.k] - x.t.calories; defDays++; } });
   const trainingDays = {};
   for (let k = from; k <= to; k = addDays(k, 1)) { const t = trainingOn(doc, k); if (t) trainingDays[t] = (trainingDays[t] || 0) + 1; }
-  const ex = doc.expenses.filter((e) => e.date >= from && e.date <= to);
+  const ex = doc.expenses.filter((e) => e.date >= from && e.date <= to && !isLoan(e));
   const byCat = {}, byCard = {};
   ex.forEach((e) => { byCat[e.category] = r2((byCat[e.category] || 0) + e.amount); const c = e.card || 'Cash / other'; byCard[c] = r2((byCard[c] || 0) + e.amount); });
   return {
     from, to,
     routine: { daysPlanned: keys.length, avgScore: sc.length ? Math.round(sc.reduce((a, s) => a + s.pct, 0) / sc.length) : null, blocksDone: sc.reduce((a, s) => a + s.done, 0), blocksTotal: sc.reduce((a, s) => a + s.total, 0), picks, workoutSessions: doc.sessions.filter((s) => s.date >= from && s.date <= to).length, trainingDays },
     health: { daysWithFood: foodDays.length, avgCalories: avg((t) => t.calories), avgProtein: avg((t) => t.protein), avgFiber: avg((t) => t.fiber), daysProteinGoalMet: foodDays.filter((x) => x.t.protein >= doc.settings.proteinTarget).length, totalDeficit: defDays ? Math.round(def) : null, daysWithBurnLogged: defDays },
-    spending: { total: r2(ex.reduce((a, e) => a + e.amount, 0)), byCategory: byCat, byCard },
+    spending: { total: r2(ex.reduce((a, e) => a + e.amount, 0)), byCategory: byCat, byCard, note: 'Loan payments are not included' },
+    loan: (() => { const L = doc.expenses.filter(isLoan); if (!L.length) return undefined; const tk = to, paid = r2(L.filter((e) => e.date <= tk).reduce((s, e) => s + e.amount, 0)), total = r2(L.reduce((s, e) => s + e.amount, 0)); const next = L.filter((e) => e.date > tk).sort((x, y) => (x.date < y.date ? -1 : 1))[0]; return { total, paid, left: r2(total - paid), next: next ? { date: next.date, amount: next.amount } : null }; })(),
     income: (() => { const inc = allIncome(doc, from, to); const bySource = {}; inc.forEach((e) => { bySource[e.source] = r2((bySource[e.source] || 0) + e.amount); }); const earned = r2(inc.reduce((a, e) => a + e.amount, 0)), spent = r2(ex.reduce((a, e) => a + e.amount, 0)); return { earned, bySource, tradeTaxSetAside: r2(inc.filter((e) => e.trade).reduce((x, e) => x + e.tax, 0)), net: r2(earned - spent), savingsRate: earned > 0 ? Math.round(((earned - spent) / earned) * 100) : null }; })()
   };
 }
@@ -556,7 +558,7 @@ function runTool(name, args, doc, tz) {
       let inc = allIncome(doc, from, to);
       if (a.source) { const c = norm(a.source); inc = inc.filter((e) => norm(e.source).includes(c)); }
       inc.sort((x, y) => (x.date < y.date ? -1 : 1));
-      const earned = r2(inc.reduce((s2, e) => s2 + e.amount, 0)), spent = r2(doc.expenses.filter((e) => e.date >= from && e.date <= to).reduce((s2, e) => s2 + e.amount, 0));
+      const earned = r2(inc.reduce((s2, e) => s2 + e.amount, 0)), spent = r2(doc.expenses.filter((e) => e.date >= from && e.date <= to && !isLoan(e)).reduce((s2, e) => s2 + e.amount, 0));
       return { write: false, result: { from, to, count: inc.length, earned, spent, net: r2(earned - spent), savingsRate: earned > 0 ? Math.round(((earned - spent) / earned) * 100) : null, paySchedule: doc.pay && doc.pay.on ? doc.pay : null, entries: inc.map((e) => ({ id: e.id, date: e.date, item: e.item, source: e.source, amount: e.amount, auto: !!e.auto, fromTrade: !!e.trade, ...(e.trade ? { beforeTax: e.beforeTax, taxSetAside: e.tax } : {}) })) } };
     }
     case 'log_expenses': {
