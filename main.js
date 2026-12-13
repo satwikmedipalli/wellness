@@ -1,14 +1,30 @@
 // Wellness — Electron main process
 // Stores everything in one JSON file in the app's data folder and
 // fires a Mac notification when a block with an alert starts.
-const { app, BrowserWindow, ipcMain, Notification, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, nativeTheme, shell, powerSaveBlocker, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const updater = require('./updater');
 
 const DATA_FILE = () => path.join(app.getPath('userData'), 'wellness-data.json');
 let win = null;
-const fired = new Set(); // "YYYY-MM-DD|blockId" already notified this run
+// Alerts already shown, kept on disk so a restart never repeats one: "YYYY-MM-DD|blockId", "due|card|YYYY-MM-DD|kind"
+const FIRED_FILE = () => path.join(app.getPath('userData'), 'alerts-fired.json');
+let fired = null;
+function firedSet() {
+  if (fired) return fired;
+  try { fired = new Set(JSON.parse(fs.readFileSync(FIRED_FILE(), 'utf8'))); } catch { fired = new Set(); }
+  return fired;
+}
+function markFired(id) {
+  const s = firedSet(); s.add(id);
+  const cutoff = localDateKey(new Date(Date.now() - 5 * 864e5));
+  const keep = [...s].filter((k) => { const d = (k.match(/\d{4}-\d{2}-\d{2}/) || [''])[0]; return !d || d >= cutoff; });
+  fired = new Set(keep);
+  try { fs.writeFileSync(FIRED_FILE(), JSON.stringify(keep)); } catch {}
+}
+const LATE_MIN = 15; // an alert still shows if the Mac was asleep or busy at the start, up to 15 minutes late
+const live = new Set(); // keep shown notifications referenced so macOS doesn't drop them
 
 function readData() {
   try { return JSON.parse(fs.readFileSync(DATA_FILE(), 'utf8')); } catch { return null; }
@@ -45,28 +61,66 @@ function createWindow() {
 function pad(n) { return String(n).padStart(2, '0'); }
 function localDateKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
+function notify(title, body) {
+  if (!Notification.isSupported()) return false;
+  const n = new Notification({ title, body, silent: false });
+  live.add(n);
+  const done = () => live.delete(n);
+  n.on('click', () => { done(); if (win && !win.isDestroyed()) { win.show(); win.focus(); } else { createWindow(); } });
+  n.on('close', done);
+  setTimeout(done, 10 * 60 * 1000);
+  n.show();
+  return true;
+}
+const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+
 function checkAlerts() {
   const data = readData();
-  if (!data || !data.days) return;
+  if (!data) return;
   const now = new Date();
   const key = localDateKey(now);
-  const day = data.days[key];
-  if (!day || !day.blocks) return;
-  const hm = pad(now.getHours()) + ':' + pad(now.getMinutes());
-  for (const b of day.blocks) {
-    if (!b.alert || !b.start) continue;
-    const id = key + '|' + b.id;
-    if (fired.has(id)) continue;
-    if (b.start === hm) {
-      fired.add(id);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const day = data.days && data.days[key];
+  if (day && day.blocks) {
+    for (const b of day.blocks) {
+      if (!b.alert || !b.start || !/^\d{2}:\d{2}$/.test(b.start)) continue;
+      const id = key + '|' + b.id;
+      if (firedSet().has(id)) continue;
+      const late = nowMin - toMin(b.start);
+      if (late < 0 || late > LATE_MIN) continue;
+      markFired(id);
       const time = formatTime(b.start) + (b.end ? ' – ' + formatTime(b.end) : '');
-      const body = b.kind === 'choice' ? time + ' · pick what you’ll do' : time;
-      if (Notification.isSupported()) {
-        const n = new Notification({ title: b.title, body, silent: false });
-        n.on('click', () => { if (win) { win.show(); win.focus(); } else { createWindow(); } });
-        n.show();
-      }
+      const body = (b.kind === 'choice' ? time + ' · pick what you’ll do' : time) + (late >= 2 ? ` · started ${late} min ago` : '');
+      notify(b.title || 'Wellness', body);
     }
+  }
+  checkCardDues(data, now, key, nowMin);
+}
+
+// Credit card due dates: data.cardDues = { "<card>": { day, remind, paidFor } }. From 9 AM, a reminder
+// `remind` days before the due date and one on the day, unless that due date is marked paid.
+function nextDue(day, key) {
+  const [y, m] = key.split('-').map(Number);
+  const at = (yy, mm) => { const last = new Date(yy, mm, 0).getDate(); return yy + '-' + pad(mm) + '-' + pad(Math.min(day, last)); };
+  const here = at(y, m);
+  return here >= key ? here : (m === 12 ? at(y + 1, 1) : at(y, m + 1));
+}
+function daysBetween(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5); }
+function checkCardDues(data, now, key, nowMin) {
+  const dues = data.cardDues || {};
+  if (nowMin < 9 * 60) return;
+  for (const [card, c] of Object.entries(dues)) {
+    if (!c || !(c.day >= 1 && c.day <= 31)) continue;
+    const due = nextDue(+c.day, key);
+    if (c.paidFor === due) continue;
+    const left = daysBetween(key, due), remind = c.remind == null ? 3 : +c.remind;
+    const kind = left === 0 ? 'today' : left === remind ? 'before' : null;
+    if (!kind) continue;
+    const id = 'due|' + card + '|' + key + '|' + kind;
+    if (firedSet().has(id)) continue;
+    markFired(id);
+    notify(left === 0 ? `${card} payment due today` : `${card} payment due in ${left} day${left === 1 ? '' : 's'}`,
+      left === 0 ? 'Pay it today to avoid a late fee and interest.' : `Due ${new Date(due + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}.`);
   }
 }
 
@@ -92,8 +146,7 @@ app.whenReady().then(() => {
   ipcMain.handle('app:setOpenAtLogin', (_e, on) => { app.setLoginItemSettings({ openAtLogin: !!on }); return app.getLoginItemSettings().openAtLogin; });
   ipcMain.handle('app:getOpenAtLogin', () => app.getLoginItemSettings().openAtLogin);
   ipcMain.handle('app:testNotification', () => {
-    if (Notification.isSupported()) new Notification({ title: 'Wellness', body: 'Notifications are working.' }).show();
-    return Notification.isSupported();
+    return notify('Wellness', 'Notifications are working.');
   });
 
   ipcMain.handle('update:info', () => updater.info());
@@ -110,6 +163,11 @@ app.whenReady().then(() => {
   // check every 15 seconds so an alert lands within the right minute
   setInterval(checkAlerts, 15 * 1000);
   checkAlerts();
+  // Keep macOS App Nap from slowing the alert timer while Wellness is in the background,
+  // and check right away when the Mac wakes up.
+  try { powerSaveBlocker.start('prevent-app-suspension'); } catch {}
+  powerMonitor.on('resume', () => setTimeout(checkAlerts, 3000));
+  powerMonitor.on('unlock-screen', () => setTimeout(checkAlerts, 1000));
 
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

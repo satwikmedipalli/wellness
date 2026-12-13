@@ -55,6 +55,7 @@ const ICON = {
   check: '<path d="M5 12l5 5L20 7"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
@@ -99,7 +100,7 @@ function defaults() {
     expenses: [],
     income: [], incomeSources: ['Salary', 'Stocks'], pay: { on: false, amount: 0, freq: 'biweekly', next: '' },
     trades: [], cardio: [],
-    recurring: []
+    recurring: [], cardDues: {}
   };
 }
 
@@ -346,12 +347,17 @@ function renderCmd() {
     <div class="cmdlist">${list.map((x, i) => `<button class="cmdrow ${i === (ui.cmdSel || 0) ? 'on' : ''}" data-a="cmdRun" data-i="${i}"><span class="cmdic">${ic(x.k, 16)}</span><span><b>${esc(x.label)}</b><small>${esc(x.desc)}</small></span><em>${x.kind}</em></button>`).join('') || '<div class="hint" style="padding:12px">Nothing matches.</div>'}</div></div>`;
   const inp = $('#cmdQ'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
 }
+// What you've typed but not saved yet, by input id. A redraw from sync or a timer puts it back,
+// so a background refresh never wipes a half-filled form. Any button press starts fresh.
+const drafts = new Map();
+document.addEventListener('input', (e) => { const t = e.target; if (t && t.id && t.closest && t.closest('#main') && t.matches('input:not([type=checkbox]):not([type=radio]),textarea')) drafts.set(t.id, t.value); }, true);
 function render() {
   renderNav();
   const v = VIEWS[ui.view] || VIEWS.today;
   const m = $('#main');
   const st = m.scrollTop;
   m.innerHTML = v();
+  drafts.forEach((val, id) => { const el = document.getElementById(id); if (el && m.contains(el) && el.value !== val) el.value = val; });
   m.scrollTop = st;
   if (ui.view === 'settings') showSyncStatus();
   if (ui.view === 'settings' && window.api) {
@@ -359,7 +365,7 @@ function render() {
     if (window.api.updateInfo) window.api.updateInfo().then((i) => { const r = $('#updRepo'), v = $('#updVer'); if (r) r.value = i.configured ? i.repo : ''; if (v) v.textContent = 'version ' + i.version; const t = $('#updToken'); if (t && i.hasToken) t.placeholder = 'saved ••••••'; });
   }
 }
-const go = (v) => { if (ui.view === 'plans' || ui.editDay) { pruneAll(); save(); } ui.view = v; ui.open = null; render(); $('#main').scrollTop = 0; };
+const go = (v) => { drafts.clear(); if (ui.view === 'plans' || ui.editDay) { pruneAll(); save(); } ui.view = v; ui.open = null; render(); $('#main').scrollTop = 0; };
 
 function dateNav(action, label) {
   return `<div class="datenav"><button class="icon-btn" data-a="${action}" data-d="-1" aria-label="Previous">${ic('left')}</button><button class="btn sm" data-a="${action}" data-d="0">${label}</button><button class="icon-btn" data-a="${action}" data-d="1" aria-label="Next">${ic('right')}</button></div>`;
@@ -648,15 +654,10 @@ function targetWeights(ex, k) {
     const prev = lastSession(ex, k);
     return prev ? { w: [], rounds: prev.sets.length, why: `${prev.sets.length} rounds last time · add one when every round feels solid` } : { w: [], rounds: null, why: 'progress by adding rounds' };
   }
-  const ws = weekStart(k);
-  const prev = DB.sessions.filter((s) => s.exId === ex.id && s.date < ws).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  // Weights only go up when you change them: the log starts from what you lifted last time.
+  const prev = lastSession(ex, k);
   if (!prev) return { w: (ex.start || []).slice(), why: 'starting weights' };
-  const w = prev.sets.map((s) => num(s.w));
-  const step = exStep(ex), rule = ex.rule || 'reps15';
-  if (rule === 'manual') return { w, why: 'you raise this one yourself' };
-  if (rule === 'try') return { w: w.map((x) => x + step), why: `try +${step} lb; if you can’t get 1 rep, stay at last week’s` };
-  if (num(prev.sets[0].r) >= 15) return { w: w.map((x) => x + step), why: `${prev.sets[0].r} reps on set 1 last week → +${step} lb` };
-  return { w, why: 'same as last week' };
+  return { w: prev.sets.map((s) => num(s.w)), why: 'raise any set when you’re ready' };
 }
 // How each lift progresses: step = lb added to every set when it moves up; rule = when it moves up.
 const RULES = { reps15: '15 reps on set 1 → up a step', try: 'Try a step heavier each week', manual: 'I raise it myself' };
@@ -763,8 +764,8 @@ function liftsTable(k, groups) {
   const want = [].concat(groups || []);
   const group = want[0] || '';
   const weighted = DB.exercises.filter((ex) => !isBodyweight(ex));
-  const loggedIds = new Set(DB.sessions.filter((s) => s.date === k).map((s) => s.exId));
-  const show = weighted.filter((ex) => !want.length || want.includes(ex.group) || loggedIds.has(ex.id));
+  const show = weighted.filter((ex) => !want.length || want.includes(ex.group));
+  const elsewhere = [...new Set(DB.sessions.filter((s) => s.date === k).map((s) => DB.exercises.find((e) => e.id === s.exId)).filter((e) => e && !isBodyweight(e) && !show.includes(e)).map((e) => e.group))];
   groups = [...SPLIT, ...new Set(show.map((ex) => ex.group).filter((g) => !SPLIT.includes(g)))];
   const rows = groups.map((g) => {
     const list = show.filter((ex) => ex.group === g);
@@ -776,14 +777,15 @@ function liftsTable(k, groups) {
       let row = `<tr><td class="g"></td><td style="font-weight:600">${esc(ex.name)}</td>
         <td class="mono">${day ? day.sets.map((x) => setText(x, false)).join(' / ') : '<span class="faint">—</span>'}</td>
         <td>${!last && !tw.w.some((x) => num(x)) ? '<span class="mono faint">—</span><span class="unit">your first session sets the starting weights</span>' : `<span class="mono" style="font-weight:600">${tw.w.join(' / ')}</span><span class="unit">${last ? `last ${shortDay(last.date)}: ${last.sets.map((x) => setText(x, false)).join(' / ')} · ` : ''}${esc(tw.why)}</span>`}
-          <button class="rulechip" data-a="exRuleOpen" data-id="${ex.id}" aria-expanded="${ui.ruleEx === ex.id}" title="How this lift moves up">${ex.rule === 'manual' ? 'manual' : `+${exStep(ex)} lb${ex.rule === 'try' ? ' · try' : ''}`}${toFailure(ex) ? '' : ' · not to failure'}</button></td>
-        <td class="c"><button class="btn sm ${day ? '' : 'primary'}" data-a="logEx" data-id="${ex.id}">${day ? 'Edit' : 'Log'}</button></td></tr>`;
+          ${toFailure(ex) ? '' : '<span class="rulechip">not to failure</span>'}</td>
+        <td class="c" style="white-space:nowrap"><button class="btn sm ${day ? '' : 'primary'}" data-a="logEx" data-id="${ex.id}">${day ? 'Edit' : 'Log'}</button> <button class="icon-btn" data-a="exRuleOpen" data-id="${ex.id}" aria-expanded="${ui.ruleEx === ex.id}" aria-label="Change or remove ${esc(ex.name)}" title="Change or remove">${ic('dots', 14)}</button></td></tr>`;
       if (ui.ruleEx === ex.id) {
         row += `<tr class="chiprow"><td class="g"></td><td colspan="4"><div class="row-flex ruleedit">
-          <span class="small muted">${esc(ex.name)} moves up by</span><input class="inp num" id="ruleStep" value="${exStep(ex)}" aria-label="Step in lb"><span class="faint">lb per set, when</span>
-          <select class="sel" id="ruleKind" aria-label="Rule">${Object.entries(RULES).map(([r, l]) => `<option value="${r}" ${r === (ex.rule || 'reps15') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <label class="fld">Name<input class="inp" id="ruleName" value="${esc(ex.name)}" style="min-width:200px"></label>
+          <label class="fld">Day<select class="sel" id="ruleGroup">${[...new Set([...SPLIT, ex.group])].map((g) => `<option ${g === ex.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
           <label class="row-flex small" style="gap:6px"><input type="checkbox" id="ruleFail" ${toFailure(ex) ? 'checked' : ''}> Sets to failure</label>
-          <button class="btn primary sm" data-a="exRuleSave" data-id="${ex.id}">Save</button><button class="btn ghost sm" data-a="exRuleOpen" data-id="${ex.id}">Cancel</button></div></td></tr>`;
+          <button class="btn primary sm" data-a="exRuleSave" data-id="${ex.id}">Save</button><button class="btn ghost sm" data-a="exRuleOpen" data-id="${ex.id}">Cancel</button>
+          <span style="flex:1"></span><button class="btn sm danger" data-a="exDelete" data-id="${ex.id}">Remove exercise</button></div></td></tr>`;
       }
       if (ui.logEx === ex.id) {
         if (!ui.logSets) ui.logSets = day ? day.sets.map((x) => ({ ...x })) : tw.w.length ? tw.w.map((w) => ({ w, r: '' })) : [{ w: '', r: '' }, { w: '', r: '' }, { w: '', r: '' }];
@@ -793,7 +795,7 @@ function liftsTable(k, groups) {
         const rRow = sets.map((x, i) => `<td><input class="inp num" id="r${i}" value="${esc(x.r)}" placeholder="—" inputmode="numeric" aria-label="Set ${i + 1} reps"></td>`).join('');
         row += `<tr class="chiprow"><td class="g"></td><td colspan="4"><div class="liftedit">
           <table class="setgrid"><tr><th></th>${heads}</tr><tr><th>Weight (lb)</th>${wRow}</tr><tr><th>Reps</th>${rRow}</tr></table>
-          <div class="row-flex"><button class="btn sm" data-a="liftSet" data-d="1">${ic('plus', 12, 2.2)} Set</button>${sets.length > 1 ? '<button class="btn ghost sm" data-a="liftSet" data-d="-1">− Set</button>' : ''}<span style="flex:1"></span><button class="btn ghost sm" data-a="logEx" data-id="${ex.id}">Cancel</button><button class="btn primary sm" data-a="saveEx" data-id="${ex.id}">Save</button></div>
+          <div class="row-flex"><button class="btn sm" data-a="liftSet" data-d="1">${ic('plus', 12, 2.2)} Set</button>${sets.length > 1 ? '<button class="btn ghost sm" data-a="liftSet" data-d="-1">− Set</button>' : ''}<span style="flex:1"></span>${day ? `<button class="btn ghost sm danger" data-a="exClear" data-id="${ex.id}">Clear ${k === todayKey() ? 'today' : shortDay(k)}</button>` : ''}<button class="btn ghost sm" data-a="logEx" data-id="${ex.id}">Cancel</button><button class="btn primary sm" data-a="saveEx" data-id="${ex.id}">Save</button></div>
         </div></td></tr>`;
       }
       return row;
@@ -802,8 +804,9 @@ function liftsTable(k, groups) {
   const empty = group ? `No ${esc(group)} lifts yet. Add them below.` : 'Add the lifts from your split below.';
   return `<div class="sheet"><table><colgroup><col style="width:40px"><col style="width:200px"><col><col style="width:290px"><col style="width:80px"></colgroup>
     <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td></td></tr>
-    <tr><th class="g">#</th><th>Lift</th><th>${k === todayKey() ? 'Today' : shortDay(k)} (lb × reps)</th><th>Target this week (lb)</th><th></th></tr>
+    <tr><th class="g">#</th><th>Lift</th><th>${k === todayKey() ? 'Today' : shortDay(k)} (lb × reps)</th><th>Next time (lb)</th><th></th></tr>
     ${rows || `<tr><td class="g">1</td><td colspan="4" class="faint">${empty}</td></tr>`}
+    ${elsewhere.length ? `<tr><td class="g"></td><td colspan="4" class="small faint">Also logged this day: ${elsewhere.map(esc).join(', ')}. Pick that day above to see ${elsewhere.length === 1 ? 'it' : 'them'}.</td></tr>` : ''}
   </table>
   <div class="addbar"><input class="inp" id="exName" placeholder="Exercise, e.g. Lat pulldown" style="flex:1;min-width:180px" aria-label="Exercise name">
     <select class="sel" id="exGroup" aria-label="Split day" data-c="exGroup">${SPLIT.filter((g) => g !== 'Abs').map((g) => `<option ${g === group ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="Abs|weights">Abs (weights)</option><option value="Abs">Abs (bodyweight circuit)</option></select>
@@ -892,7 +895,7 @@ function workoutsSection(k) {
   const wb = workoutBurn(k);
   const ck = cardioOn(k).reduce((a, c) => a + cardioKcal(c), 0), tot = wb.kcal + ck, fill = baseBurn() + tot;
   const burnLine = tot ? `<div class="burnline"><span class="mono big">~${tot}</span> kcal from ${wb.kcal && ck ? 'the workout + cardio' : wb.kcal ? 'this workout' : 'cardio'} <span class="muted">· ${[wb.liftSets ? `${wb.liftSets} set${wb.liftSets === 1 ? '' : 's'} to failure` : '', wb.easySets ? `${wb.easySets} not to failure` : '', wb.abMin ? `${wb.abMin} min of circuit work` : '', ck && wb.kcal ? `${ck} from cardio` : ''].filter(Boolean).join(' + ')} · estimate</span>${DB.burns[k] !== fill ? `<button class="btn sm" data-a="burnFill" data-v="${fill}" title="Resting day ${baseBurn()} + ${tot}">Set Burned to ${fill.toLocaleString('en-US')}</button>` : '<span class="small faint">· Burned is up to date</span>'}</div>` : '';
-  return `<div class="section"><div class="section-head"><h2 class="h2">Workout</h2><span class="hint">Each lift moves up by its own step (tap the chip under a target to change it). Bodyweight ab circuit: add a round when every round feels solid.</span></div>
+  return `<div class="section"><div class="section-head"><h2 class="h2">Workout</h2><span class="hint">Pick the day, tap Log, and change any weight you want: nothing goes up unless you change it. ⋯ on a lift renames, moves or removes it.</span></div>
   ${seg}${burnLine}${body}${cardioCard(k)}</div>`;
 }
 
@@ -977,6 +980,35 @@ function runRecurring() {
   return changed;
 }
 const perMonth = (r) => num(r.amount) * ({ weekly: 52 / 12, biweekly: 26 / 12, quarterly: 1 / 3, yearly: 1 / 12 }[r.freq] || 1);
+// ---------- credit card due dates ----------
+// DB.cardDues = { "<card>": { day, remind, paidFor } }. The Mac app reminds you `remind` days before
+// and on the day (from 9 AM) unless that due date is marked paid.
+function cardNextDue(day, tk) {
+  const at = (mk) => mk + '-' + pad(Math.min(day, daysIn(mk)));
+  const here = at(tk.slice(0, 7));
+  return here >= tk ? here : at(addMonths(tk.slice(0, 7), 1));
+}
+function cardDuesPanel() {
+  const D = DB.cardDues || {}, tk = todayKey();
+  const items = DB.cards.map((c) => {
+    const d = D[c] || {}, set = d.day >= 1 && d.day <= 31;
+    let due = set ? cardNextDue(+d.day, tk) : '', paid = set && d.paidFor === due;
+    if (paid) due = cardNextDue(+d.day, addDays(due, 1));
+    return { c, d, set, due, paid, left: set ? dayDiff(tk, due) : 99 };
+  }).sort((x, y) => (x.set === y.set ? x.left - y.left : x.set ? -1 : 1));
+  const soon = items.filter((x) => x.set && x.left <= ((x.d.remind == null ? 3 : +x.d.remind)));
+  const rows = items.map((x, i) => `<tr><td class="g">${i + 1}</td><td>${esc(x.c)}</td>
+    <td><input class="inp num" style="width:64px" value="${x.set ? x.d.day : ''}" placeholder="—" data-c="dueDay" data-card="${esc(x.c)}" aria-label="${esc(x.c)} due day of month"></td>
+    <td><select class="sel" data-c="dueRemind" data-card="${esc(x.c)}" aria-label="${esc(x.c)} reminder"${x.set ? '' : ' disabled'}>${[1, 2, 3, 5, 7].map((n) => `<option value="${n}" ${(x.d.remind == null ? 3 : +x.d.remind) === n ? 'selected' : ''}>${n} day${n === 1 ? '' : 's'} before</option>`).join('')}</select></td>
+    <td class="mono">${x.set ? `${MON[+x.due.slice(5, 7) - 1].slice(0, 3)} ${+x.due.slice(8)}` : '<span class="faint">—</span>'}</td>
+    <td class="small">${!x.set ? '<span class="faint">add the day</span>' : x.left === 0 ? '<b>Due today</b>' : x.left === 1 ? '<b>Tomorrow</b>' : `in ${x.left} days`}${x.paid ? ' <span class="faint">· this one paid ✓</span>' : ''}</td>
+    <td class="c">${x.set ? `<button class="btn sm" data-a="duePaid" data-card="${esc(x.c)}" data-due="${x.due}">Mark paid</button>` : ''}</td></tr>`).join('');
+  return `<div class="row-flex" style="margin:22px 0 10px"><h2 class="h2">Card payments</h2><span class="small faint">${soon.length ? soon.map((x) => `${esc(x.c)} ${x.left === 0 ? 'today' : 'in ' + x.left + 'd'}`).join(' · ') : 'type each card’s due day · the Mac reminds you before and on the day'}</span></div>
+  <div class="sheet"><table><colgroup><col style="width:40px"><col><col style="width:110px"><col style="width:170px"><col style="width:110px"><col style="width:200px"><col style="width:120px"></colgroup>
+    <tr><th class="g">#</th><th>Card</th><th>Due day</th><th>Remind me</th><th>Next due</th><th>When</th><th></th></tr>
+    ${rows}
+  </table><div class="hint" style="padding:8px 14px 12px">Due day = the day of the month on your statement (31 means the last day in shorter months). Mark paid stops this month’s reminders.</div></div>`;
+}
 function recurringPanel() {
   const R = DB.recurring || [], tk = todayKey(), on = R.filter((r) => r.on);
   const rows = R.map((r, i) => `<tr${r.on ? '' : ' style="opacity:.55"'}><td class="g">${i + 1}</td><td>${esc(r.item)}</td><td class="small">${esc(r.category)}</td><td class="small">${r.card ? esc(r.card) : 'Cash / other'}</td><td class="small">${esc(REC_FREQ[r.freq] || '')}</td><td class="mono">${r.on ? `${MON[+r.next.slice(5, 7) - 1].slice(0, 3)} ${+r.next.slice(8)}${r.next.slice(0, 4) !== tk.slice(0, 4) ? ', ' + r.next.slice(0, 4) : ''}` : '<span class="faint">Stopped</span>'}</td><td class="mono r">${money(num(r.amount))}</td><td class="c" style="white-space:nowrap"><button class="btn sm" data-a="recToggle" data-id="${r.id}">${r.on ? 'Stop' : 'Resume'}</button> <button class="icon-btn" data-a="recDel" data-id="${r.id}" aria-label="Delete ${esc(r.item)} schedule">${ic('x', 13)}</button></td></tr>`).join('');
@@ -1135,6 +1167,7 @@ VIEWS.spending = () => {
   </div>
   ${loanPanel()}
   ${recurringPanel()}
+  ${cardDuesPanel()}
   <div class="row-flex" style="margin:22px 0 10px"><h2 class="h2">Transactions</h2>${F ? `<span class="fchip">${esc(fLabel)} · ${shown.length} purchase${shown.length === 1 ? '' : 's'} · ${money(sumAmt(shown))}<button class="icon-btn" data-a="sFiltClear" aria-label="Show all purchases">${ic('x', 12, 2.2)}</button></span>` : ''}</div>
   <div class="sheet"><table><colgroup><col style="width:40px"><col style="width:84px"><col><col style="width:150px"><col style="width:150px"><col style="width:112px"><col style="width:52px"></colgroup>
     <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td><td></td></tr>
@@ -1823,8 +1856,20 @@ const A = {
   exRuleOpen: (el) => { ui.ruleEx = ui.ruleEx === el.dataset.id ? null : el.dataset.id; ui.logEx = null; render(); },
   exRuleSave: (el) => {
     const ex = DB.exercises.find((e) => e.id === el.dataset.id); if (!ex) return;
-    ex.step = num($('#ruleStep').value) || 10; ex.rule = $('#ruleKind').value; ex.failure = $('#ruleFail').checked;
-    ui.ruleEx = null; save(); render(); toast('Saved how ' + ex.name + ' moves up');
+    const nm = $('#ruleName').value.trim(); if (nm) ex.name = nm;
+    ex.group = $('#ruleGroup').value; ex.failure = $('#ruleFail').checked;
+    ui.ruleEx = null; save(); render(); toast('Saved ' + ex.name);
+  },
+  exDelete: (el) => {
+    const ex = DB.exercises.find((e) => e.id === el.dataset.id); if (!ex) return;
+    const n = DB.sessions.filter((s) => s.exId === ex.id).length;
+    if (!confirm(`Remove ${ex.name}?${n ? ` Its ${n} logged session${n === 1 ? '' : 's'} will be removed too.` : ''}`)) return;
+    DB.exercises = DB.exercises.filter((e) => e !== ex); DB.sessions = DB.sessions.filter((s) => s.exId !== ex.id);
+    ui.ruleEx = null; save(); render(); toast(ex.name + ' removed');
+  },
+  exClear: (el) => {
+    DB.sessions = DB.sessions.filter((s) => !(s.exId === el.dataset.id && s.date === ui.hDate));
+    ui.logEx = null; ui.logSets = null; save(); render(); toast('Cleared');
   },
   setTrain: (el) => {
     const k = ui.hDate, t = el.dataset.t;
@@ -1891,6 +1936,7 @@ const A = {
     DB.sessions.push({ ...(prior || {}), id: prior ? prior.id : uid(), exId: el.dataset.id, date: ui.hDate, sets: sets.map((s) => ({ ...s })) });
     ui.logEx = null; ui.logSets = null; save(); render(); toast('Workout saved');
   },
+  duePaid: (el) => { const c = el.dataset.card; DB.cardDues[c] = { ...(DB.cardDues[c] || {}), paidFor: el.dataset.due }; save(); render(); toast(`${c} marked paid for ${longDay(el.dataset.due)}`); },
   recAdd: () => {
     const item = $('#rItem').value.trim(), amt = num($('#rAmt').value), nx = $('#rNext').value;
     if (!item) { $('#rItem').focus(); return; } if (!(amt > 0)) { $('#rAmt').focus(); return; } if (!nx) { $('#rNext').focus(); return; }
@@ -1986,6 +2032,13 @@ const C = {
     render(); },
   biRange: (el) => { biPage().range = el.value; save(); render(); },
   biPageName: (el) => { const v = el.value.trim(); if (v) { biPage().name = v; save(); render(); } },
+  dueDay: (el) => {
+    DB.cardDues = DB.cardDues || {}; const c = el.dataset.card, v = el.value.trim();
+    if (!v) { delete DB.cardDues[c]; save(); render(); return; }
+    const d = Math.round(num(v)); if (!(d >= 1 && d <= 31)) { toast('Type a day from 1 to 31'); el.value = (DB.cardDues[c] || {}).day || ''; return; }
+    DB.cardDues[c] = { remind: 3, ...(DB.cardDues[c] || {}), day: d }; save(); render(); toast(`${c} due on day ${d} of each month`);
+  },
+  dueRemind: (el) => { DB.cardDues = DB.cardDues || {}; const c = el.dataset.card; if (DB.cardDues[c]) { DB.cardDues[c].remind = +el.value; save(); render(); } },
   addCard: (el) => { const v = el.value.trim(); if (v && !DB.cards.includes(v)) { DB.cards.push(v); save(); render(); } },
   addCat: (el) => { const v = el.value.trim(); if (v && !DB.categories.includes(v)) { DB.categories.push(v); save(); render(); } },
   set: (el) => { const f = el.dataset.f; DB.settings[f] = f === 'currency' ? el.value : num(el.value); save(); },
@@ -2020,7 +2073,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-a]');
   if (!el) return;
   const fn = A[el.dataset.a];
-  if (fn) { e.preventDefault(); fn(el); }
+  if (fn) { e.preventDefault(); fn(el); drafts.clear(); }
 });
 // Clicking into a time box selects what's there, so typing replaces it.
 let timeJustFocused = null;
