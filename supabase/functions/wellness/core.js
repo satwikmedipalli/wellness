@@ -113,15 +113,10 @@ function targetWeights(doc, ex, k) {
     if (!last) return { rounds: null, reason: 'first session: progress by adding rounds' };
     return { rounds: last.sets.length, reason: `${last.sets.length} rounds on ${last.date}. Add a round once every round is done with good form` };
   }
-  const ws = weekStart(k);
-  const prev = doc.sessions.filter((s) => s.exId === ex.id && s.date < ws).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  // The user raises weights himself: the next session starts from the last one.
+  const prev = doc.sessions.filter((s) => s.exId === ex.id && s.date < k).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
   if (!prev) return { weights: ex.start || [], reason: 'starting weights' };
-  const w = prev.sets.map((s) => num(s.w));
-  const step = num(ex.step) || 10, rule = ex.rule || 'reps15';
-  if (rule === 'manual') return { weights: w, reason: 'the user raises this one themselves' };
-  if (rule === 'try') return { weights: w.map((x) => x + step), reason: `try +${step} lb; if not even 1 rep is possible, stay at last week’s weights` };
-  if (num(prev.sets[0] && prev.sets[0].r) >= 15) return { weights: w.map((x) => x + step), reason: `${prev.sets[0].r} reps on set 1 last week, so +${step} lb` };
-  return { weights: w, reason: 'same as last week' };
+  return { weights: prev.sets.map((s) => num(s.w)), reason: 'same as last time; the user decides when to go heavier (do not suggest increases unless asked)' };
 }
 // How a lift progresses. step: lb added to every set when it moves up (default 10).
 // rule: reps15 = when set 1 hit 15 reps the week before; try = try a step heavier every week; manual = the user decides.
