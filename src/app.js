@@ -98,7 +98,8 @@ function defaults() {
     categories: ['Food & dining', 'Groceries', 'Transport & gas', 'Shopping', 'Entertainment', 'Subscriptions', 'Health & fitness', 'Bills', 'Other'],
     expenses: [],
     income: [], incomeSources: ['Salary', 'Stocks'], pay: { on: false, amount: 0, freq: 'biweekly', next: '' },
-    trades: [], cardio: []
+    trades: [], cardio: [],
+    recurring: []
   };
 }
 
@@ -950,6 +951,44 @@ VIEWS.health = () => {
 // Loans live in their own category and never count as spending.
 const isLoan = (e) => /^loans?$/i.test(String(e.category || '').trim());
 function expensesIn(from, to) { return DB.expenses.filter((e) => e.date >= from && e.date <= to && !isLoan(e)); }
+// ---------- recurring charges (insurance, subscriptions…) ----------
+// A schedule { id, item, amount, category, card, freq, day, next, on } logs itself as an expense on each
+// due date until stopped. Expense ids are rec-<id>-<date>, so syncing or reopening never doubles one,
+// and a charge you delete is not put back.
+const REC_FREQ = { monthly: 'Every month', weekly: 'Every week', biweekly: 'Every 2 weeks', quarterly: 'Every 3 months', yearly: 'Every year' };
+function recNext(k, r) {
+  if (r.freq === 'weekly') return addDays(k, 7);
+  if (r.freq === 'biweekly') return addDays(k, 14);
+  const step = r.freq === 'yearly' ? 12 : r.freq === 'quarterly' ? 3 : 1;
+  const nm = addMonths(k.slice(0, 7), step), day = r.day || +k.slice(8);
+  return nm + '-' + pad(Math.min(day, daysIn(nm)));
+}
+function runRecurring() {
+  const tk = todayKey(); let changed = false;
+  (DB.recurring || []).forEach((r) => {
+    if (!r.on || !r.next || !(num(r.amount) > 0)) return;
+    let guard = 0;
+    while (r.next <= tk && guard++ < 120) {
+      const id = 'rec-' + r.id + '-' + r.next;
+      if (!DB.expenses.some((x) => x.id === id)) DB.expenses.push({ id, date: r.next, item: r.item, category: r.category, card: r.card || '', amount: num(r.amount), auto: true, recId: r.id });
+      r.next = recNext(r.next, r); changed = true;
+    }
+  });
+  return changed;
+}
+const perMonth = (r) => num(r.amount) * ({ weekly: 52 / 12, biweekly: 26 / 12, quarterly: 1 / 3, yearly: 1 / 12 }[r.freq] || 1);
+function recurringPanel() {
+  const R = DB.recurring || [], tk = todayKey(), on = R.filter((r) => r.on);
+  const rows = R.map((r, i) => `<tr${r.on ? '' : ' style="opacity:.55"'}><td class="g">${i + 1}</td><td>${esc(r.item)}</td><td class="small">${esc(r.category)}</td><td class="small">${r.card ? esc(r.card) : 'Cash / other'}</td><td class="small">${esc(REC_FREQ[r.freq] || '')}</td><td class="mono">${r.on ? `${MON[+r.next.slice(5, 7) - 1].slice(0, 3)} ${+r.next.slice(8)}${r.next.slice(0, 4) !== tk.slice(0, 4) ? ', ' + r.next.slice(0, 4) : ''}` : '<span class="faint">Stopped</span>'}</td><td class="mono r">${money(num(r.amount))}</td><td class="c" style="white-space:nowrap"><button class="btn sm" data-a="recToggle" data-id="${r.id}">${r.on ? 'Stop' : 'Resume'}</button> <button class="icon-btn" data-a="recDel" data-id="${r.id}" aria-label="Delete ${esc(r.item)} schedule">${ic('x', 13)}</button></td></tr>`).join('');
+  const opt = (list, sel) => list.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  return `<div class="row-flex" style="margin:22px 0 10px"><h2 class="h2">Recurring</h2><span class="small faint">${on.length ? `${on.length} active · about ${money(on.reduce((s, r) => s + perMonth(r), 0))} a month · logged by itself on each date` : 'set a charge up once and it logs itself until you stop it'}</span></div>
+  <div class="sheet"><table><colgroup><col style="width:40px"><col><col style="width:140px"><col style="width:170px"><col style="width:130px"><col style="width:110px"><col style="width:104px"><col style="width:132px"></colgroup>
+    <tr><th class="g">#</th><th>Charge</th><th>Category</th><th>Card</th><th>Repeats</th><th>Next charge</th><th class="r">Amount</th><th></th></tr>
+    ${rows || '<tr><td class="g">1</td><td colspan="7" class="faint">No recurring charges yet. Add insurance, Netflix, iCloud… below.</td></tr>'}
+  </table>
+  <div class="addbar"><label class="fld" style="flex:1;min-width:150px">Charge<input class="inp" id="rItem" placeholder="Car insurance, iCloud…"></label><label class="fld">Amount<input class="inp num" id="rAmt" placeholder="0.00"></label><label class="fld">Category<select class="sel" id="rCat">${opt(DB.categories, 'Bills')}</select></label><label class="fld">Card<select class="sel" id="rCard">${opt(DB.cards, ui.lastCard)}<option value="">Cash / other</option></select></label><label class="fld">Repeats<select class="sel" id="rFreq">${Object.entries(REC_FREQ).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="fld">Next charge<input class="inp" type="date" id="rNext" value="${tk}"></label><button class="btn primary" data-a="recAdd">Add</button></div>
+  <div class="hint" style="padding:0 14px 12px">A start date in the past fills in the charges since then. Stopping keeps what’s already logged.</div></div>`;
+}
 function loanPanel() {
   const L = DB.expenses.filter(isLoan).sort((a, b) => (a.date < b.date ? -1 : 1));
   if (!L.length) return '';
@@ -1075,7 +1114,7 @@ VIEWS.spending = () => {
   const biggest = [...month].sort((a, b) => b.amount - a.amount).slice(0, 5);
   const F = ui.sFilter && ui.sFilter.m === mk ? ui.sFilter : null;
   const shown = F ? month.filter((e) => (F.k === 'cat' ? e.category === F.v : F.k === 'card' ? cardOf(e) === F.v : e.date === F.v)) : month;
-  const rows = shown.map((e, i) => `<tr${tip(esc(e.item), [['Amount', `<b>${money(e.amount)}</b>`], ['Date', longDay(e.date)], ['Category', esc(e.category)], ['Card', esc(cardOf(e))], ['Share of month', pctTxt(e.amount, total)]])}><td class="g">${i + 1}</td><td class="mono">${shortDay(e.date)}</td><td>${esc(e.item)}</td><td class="small">${esc(e.category)}</td><td class="small">${e.card ? esc(e.card) : '<span class="faint">—</span>'}</td><td class="mono r">${money(e.amount)}</td><td class="c"><button class="icon-btn" data-a="delExp" data-id="${e.id}" aria-label="Remove ${esc(e.item)}">${ic('x', 13)}</button></td></tr>`).join('');
+  const rows = shown.map((e, i) => `<tr${tip(esc(e.item), [['Amount', `<b>${money(e.amount)}</b>`], ['Date', longDay(e.date)], ['Category', esc(e.category)], ['Card', esc(cardOf(e))], ['Share of month', pctTxt(e.amount, total)]])}><td class="g">${i + 1}</td><td class="mono">${shortDay(e.date)}</td><td>${esc(e.item)}${e.recId ? ' <span class="faint small" title="Logged by a recurring charge">↻ recurring</span>' : ''}</td><td class="small">${esc(e.category)}</td><td class="small">${e.card ? esc(e.card) : '<span class="faint">—</span>'}</td><td class="mono r">${money(e.amount)}</td><td class="c"><button class="icon-btn" data-a="delExp" data-id="${e.id}" aria-label="Remove ${esc(e.item)}">${ic('x', 13)}</button></td></tr>`).join('');
   const fLabel = F ? (F.k === 'day' ? longDay(F.v) : F.v) : '';
   return `<div class="head"><div class="head-title"><span class="kicker">Spending</span><h1 class="h1">${monthLabel(mk).split(' ')[0]}</h1></div>${dateNav('sNav', 'This month')}</div>
   <div class="stats">
@@ -1095,6 +1134,7 @@ VIEWS.spending = () => {
     <section class="dcard span3"><div class="dh"><h2 class="h3">Biggest purchases</h2></div>${biggest.length ? `<div class="bigs">${biggest.map((e, i) => `<div class="big hit"${tip(esc(e.item), [['Amount', `<b>${money(e.amount)}</b>`], ['Date', longDay(e.date)], ['Category', esc(e.category)], ['Card', esc(cardOf(e))], ['Share of month', pctTxt(e.amount, total)]])}><span class="mono faint">${i + 1}</span><span class="big-name">${esc(e.item)}</span><span class="mono small muted">${shortDay(e.date)}</span><span class="small muted">${esc(e.category)}</span><span class="small muted">${esc(cardOf(e))}</span><span class="mono r">${money(e.amount)}</span></div>`).join('')}</div>` : '<div class="faint small">Nothing logged this month.</div>'}</section>
   </div>
   ${loanPanel()}
+  ${recurringPanel()}
   <div class="row-flex" style="margin:22px 0 10px"><h2 class="h2">Transactions</h2>${F ? `<span class="fchip">${esc(fLabel)} · ${shown.length} purchase${shown.length === 1 ? '' : 's'} · ${money(sumAmt(shown))}<button class="icon-btn" data-a="sFiltClear" aria-label="Show all purchases">${ic('x', 12, 2.2)}</button></span>` : ''}</div>
   <div class="sheet"><table><colgroup><col style="width:40px"><col style="width:84px"><col><col style="width:150px"><col style="width:150px"><col style="width:112px"><col style="width:52px"></colgroup>
     <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td><td></td></tr>
@@ -1851,6 +1891,25 @@ const A = {
     DB.sessions.push({ ...(prior || {}), id: prior ? prior.id : uid(), exId: el.dataset.id, date: ui.hDate, sets: sets.map((s) => ({ ...s })) });
     ui.logEx = null; ui.logSets = null; save(); render(); toast('Workout saved');
   },
+  recAdd: () => {
+    const item = $('#rItem').value.trim(), amt = num($('#rAmt').value), nx = $('#rNext').value;
+    if (!item) { $('#rItem').focus(); return; } if (!(amt > 0)) { $('#rAmt').focus(); return; } if (!nx) { $('#rNext').focus(); return; }
+    DB.recurring = DB.recurring || [];
+    DB.recurring.push({ id: uid(), item, amount: amt, category: $('#rCat').value, card: $('#rCard').value, freq: $('#rFreq').value, day: +nx.slice(8), next: nx, on: true });
+    const before = DB.expenses.length; runRecurring(); const back = DB.expenses.length - before;
+    save(); render(); toast(back ? `${item} set up · ${back} past charge${back === 1 ? '' : 's'} filled in` : `${item} set up · first charge ${longDay(nx)}`);
+  },
+  recToggle: (el) => {
+    const r = (DB.recurring || []).find((x) => x.id === el.dataset.id); if (!r) return;
+    if (r.on) { r.on = false; toast(r.item + ' stopped'); }
+    else { const tk = todayKey(); let n = r.next || tk; while (n < tk) n = recNext(n, r); r.next = n; r.on = true; toast(`${r.item} resumed · next ${longDay(n)}`); }
+    save(); render();
+  },
+  recDel: (el) => {
+    const r = (DB.recurring || []).find((x) => x.id === el.dataset.id); if (!r) return;
+    if (!confirm(`Delete the “${r.item}” schedule? Charges already logged stay.`)) return;
+    DB.recurring = DB.recurring.filter((x) => x !== r); save(); render();
+  },
   addExp: () => { const item = $('#eItem').value.trim(); const amt = num($('#eAmt').value); if (!item || !amt) { (item ? $('#eAmt') : $('#eItem')).focus(); return; } ui.lastCard = $('#eCard').value; DB.expenses.push({ id: uid(), date: $('#eDate').value || todayKey(), item, category: $('#eCat').value, card: ui.lastCard, amount: amt }); save(); render(); toast('Added ' + money(amt)); },
   delExp: (el) => { DB.expenses = DB.expenses.filter((x) => x.id !== el.dataset.id); save(); render(); },
   delCard: (el) => { DB.cards.splice(+el.dataset.i, 1); save(); render(); },
@@ -2000,7 +2059,7 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ren
 let lastDay = todayKey();
 setInterval(() => {
   const t = todayKey();
-  if (t !== lastDay) { if (runPay()) save(); if (ui.date === lastDay) ui.date = t; if (ui.hDate === lastDay) ui.hDate = t; lastDay = t; }
+  if (t !== lastDay) { if (runPay() | runRecurring()) save(); if (ui.date === lastDay) ui.date = t; if (ui.hDate === lastDay) ui.hDate = t; lastDay = t; }
   const active = document.activeElement;
   if (ui.view === 'today' && !ui.editDay && !(active && active.matches('input,textarea,select'))) render();
 }, 60 * 1000);
@@ -2018,7 +2077,7 @@ if (window.api && window.api.onUpdateReady) window.api.onUpdateReady((r) => {
   pruneAll();
   if (saved && JSON.stringify(DB) !== before) save();
   if (!saved) save();
-  if (runPay()) save();
+  if (runPay() | runRecurring()) save();
   applyBg(); applyTheme();
   render();
   Sync.pull();
