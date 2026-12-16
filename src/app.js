@@ -1739,6 +1739,9 @@ VIEWS.settings = () => {
       <b>Start fresh</b>
       <div class="hint">Deletes every logged food entry and every workout session, on all dates, so you can re-enter them yourself. Your food library and exercise list stay, and so do calories burned, cardio, money and plans. A backup file downloads first.</div>
       <div class="row-flex"><button class="btn danger" data-a="clearHist">Clear food &amp; workout history</button><span class="small faint">${DB.foods.length} food entries · ${DB.sessions.length} workout sessions</span></div>
+      <div class="row-flex"><button class="btn danger" data-a="clearFoodLib">Clear food library</button><span class="small faint">${DB.foodLibrary.length} saved foods</span></div>
+      <div class="row-flex"><button class="btn danger" data-a="clearExList">Clear exercise list</button><span class="small faint">${DB.exercises.length} saved exercises${DB.sessions.length ? ' · their logged sessions go too' : ''}</span></div>
+      <div class="hint">Anything you log after clearing is saved again automatically.</div>
     </div>
     <div class="row-flex"><button class="btn" data-a="export">Export my data (JSON)</button><label class="btn" style="cursor:pointer">Import data<input type="file" accept="application/json" data-c="import" class="sr"></label></div>
     <div class="row-flex"><b style="margin-right:auto">Background</b><label class="btn" style="cursor:pointer">Choose a photo…<input type="file" accept="image/*" data-c="bgPick" class="sr"></label>${(() => { try { return localStorage.getItem('wellness-bg') ? '<button class="btn" data-a="bgClear">Use the default scene</button>' : ''; } catch { return ''; } })()}</div>
@@ -1862,6 +1865,15 @@ const A = {
     if (!ex) { ex = { id: uid(), name: n, group, kind: body ? 'bodyweight' : 'weights', start: [], ...(body ? { pos: abMoves().length } : {}) }; DB.exercises.push(ex); }
     if (!body) pickForDay(ex.id);
     save(); render(); toast(`${ex.name} saved${body ? '' : ' and added to ' + (ui.hDate === todayKey() ? 'today' : shortDay(ui.hDate))}`);
+  },
+  clearFoodLib: () => {
+    if (!confirm(`Delete all ${DB.foodLibrary.length} saved foods from the library?\nLogged food entries are not touched. A backup file is downloaded first.`)) return;
+    A.export(); DB.foodLibrary = []; save(); render(); toast('Food library cleared');
+  },
+  clearExList: () => {
+    const n = DB.sessions.length;
+    if (!confirm(`Delete all ${DB.exercises.length} saved exercises${n ? ` and their ${n} logged sessions` : ''}?\nA backup file is downloaded first.`)) return;
+    A.export(); DB.exercises = []; DB.sessions = []; DB.dayLifts = {}; ui.logEx = null; ui.logSets = null; ui.ab = null; save(); render(); toast('Exercise list cleared');
   },
   pickEx: () => { const id = $('#pickEx') && $('#pickEx').value; if (!id) return; pickForDay(id); save(); render(); },
   unpickEx: (el) => { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; DB.dayLifts[k] = (DB.dayLifts[k] || []).filter((x) => x !== el.dataset.id); if (!DB.dayLifts[k].length) delete DB.dayLifts[k]; save(); render(); },
