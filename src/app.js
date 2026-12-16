@@ -95,6 +95,7 @@ function defaults() {
     exercises: [],
     sessions: [],
     training: {},
+    dayLifts: {},
     cards: ['AMEX Blue Cash Preferred', 'Zolve', 'Discover', 'Robinhood Gold', 'BILT', 'Apple Card'],
     categories: ['Food & dining', 'Groceries', 'Transport & gas', 'Shopping', 'Entertainment', 'Subscriptions', 'Health & fitness', 'Bills', 'Other'],
     expenses: [],
@@ -764,8 +765,10 @@ function liftsTable(k, groups) {
   const want = [].concat(groups || []);
   const group = want[0] || '';
   const weighted = DB.exercises.filter((ex) => !isBodyweight(ex));
-  const show = weighted.filter((ex) => !want.length || want.includes(ex.group));
-  const elsewhere = [...new Set(DB.sessions.filter((s) => s.date === k).map((s) => DB.exercises.find((e) => e.id === s.exId)).filter((e) => e && !isBodyweight(e) && !show.includes(e)).map((e) => e.group))];
+  // A day starts empty: it shows only the lifts picked for it, plus any logged on it.
+  const picked = new Set([...((DB.dayLifts || {})[k] || []), ...DB.sessions.filter((s) => s.date === k).map((s) => s.exId)]);
+  const show = weighted.filter((ex) => picked.has(ex.id));
+  const elsewhere = [];
   groups = [...SPLIT, ...new Set(show.map((ex) => ex.group).filter((g) => !SPLIT.includes(g)))];
   const rows = groups.map((g) => {
     const list = show.filter((ex) => ex.group === g);
@@ -778,7 +781,7 @@ function liftsTable(k, groups) {
         <td class="mono">${day ? day.sets.map((x) => setText(x, false)).join(' / ') : '<span class="faint">—</span>'}</td>
         <td>${!last && !tw.w.some((x) => num(x)) ? '<span class="mono faint">—</span><span class="unit">your first session sets the starting weights</span>' : `<span class="mono" style="font-weight:600">${tw.w.join(' / ')}</span><span class="unit">${last ? `last ${shortDay(last.date)}: ${last.sets.map((x) => setText(x, false)).join(' / ')} · ` : ''}${esc(tw.why)}</span>`}
           ${toFailure(ex) ? '' : '<span class="rulechip">not to failure</span>'}</td>
-        <td class="c" style="white-space:nowrap"><button class="btn sm ${day ? '' : 'primary'}" data-a="logEx" data-id="${ex.id}">${day ? 'Edit' : 'Log'}</button> <button class="icon-btn" data-a="exRuleOpen" data-id="${ex.id}" aria-expanded="${ui.ruleEx === ex.id}" aria-label="Change or remove ${esc(ex.name)}" title="Change or remove">${ic('dots', 14)}</button></td></tr>`;
+        <td class="c" style="white-space:nowrap"><button class="btn sm ${day ? '' : 'primary'}" data-a="logEx" data-id="${ex.id}">${day ? 'Edit' : 'Log'}</button> ${day ? '' : `<button class="icon-btn" data-a="unpickEx" data-id="${ex.id}" aria-label="Take ${esc(ex.name)} off ${k === todayKey() ? 'today' : shortDay(k)}" title="Take off this day">${ic('x', 13)}</button>`}<button class="icon-btn" data-a="exRuleOpen" data-id="${ex.id}" aria-expanded="${ui.ruleEx === ex.id}" aria-label="Change or remove ${esc(ex.name)}" title="Change or remove">${ic('dots', 14)}</button></td></tr>`;
       if (ui.ruleEx === ex.id) {
         row += `<tr class="chiprow"><td class="g"></td><td colspan="4"><div class="row-flex ruleedit">
           <label class="fld">Name<input class="inp" id="ruleName" value="${esc(ex.name)}" style="min-width:200px"></label>
@@ -801,18 +804,22 @@ function liftsTable(k, groups) {
       return row;
     }).join('');
   }).join('');
-  const empty = group ? `No ${esc(group)} lifts yet. Add them below.` : 'Add the lifts from your split below.';
-  return `<div class="sheet"><table><colgroup><col style="width:40px"><col style="width:200px"><col><col style="width:290px"><col style="width:80px"></colgroup>
+  const empty = `Nothing picked for ${k === todayKey() ? 'today' : shortDay(k)} yet. Add the lifts you're doing from your saved list below, or type a new one.`;
+  const avail = weighted.filter((ex) => !picked.has(ex.id));
+  const order = [...new Set([group, ...SPLIT, ...avail.map((ex) => ex.group)])].filter(Boolean);
+  const pickOpts = order.map((g) => { const l = avail.filter((ex) => ex.group === g).sort((a, b) => a.name.localeCompare(b.name)); return l.length ? `<optgroup label="${esc(g)}">${l.map((ex) => `<option value="${ex.id}">${esc(ex.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  return `<div class="sheet"><table><colgroup><col style="width:40px"><col style="width:200px"><col><col style="width:290px"><col style="width:130px"></colgroup>
     <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td></td></tr>
     <tr><th class="g">#</th><th>Lift</th><th>${k === todayKey() ? 'Today' : shortDay(k)} (lb × reps)</th><th>Next time (lb)</th><th></th></tr>
     ${rows || `<tr><td class="g">1</td><td colspan="4" class="faint">${empty}</td></tr>`}
     ${elsewhere.length ? `<tr><td class="g"></td><td colspan="4" class="small faint">Also logged this day: ${elsewhere.map(esc).join(', ')}. Pick that day above to see ${elsewhere.length === 1 ? 'it' : 'them'}.</td></tr>` : ''}
   </table>
-  <div class="addbar"><input class="inp" id="exName" placeholder="Exercise, e.g. Lat pulldown" style="flex:1;min-width:180px" aria-label="Exercise name">
-    <select class="sel" id="exGroup" aria-label="Split day" data-c="exGroup">${SPLIT.filter((g) => g !== 'Abs').map((g) => `<option ${g === group ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="Abs|weights">Abs (weights)</option><option value="Abs">Abs (bodyweight circuit)</option></select>
-    <span id="exWts" class="row-flex" style="gap:8px"><span class="small muted">Start (lb)</span><input class="inp num" id="exW1" placeholder="Set 1" aria-label="Set 1 weight"><input class="inp num" id="exW2" placeholder="Set 2" aria-label="Set 2 weight"><input class="inp num" id="exW3" placeholder="Set 3" aria-label="Set 3 weight"></span>
-    <button class="btn" data-a="addEx">Add exercise</button></div></div>`;
+  <div class="addbar">${avail.length ? `<select class="sel" id="pickEx" aria-label="Saved lifts" style="min-width:220px"><option value="">Add a saved lift…</option>${pickOpts}</select><button class="btn primary" data-a="pickEx">Add</button><span class="small faint">or a new one:</span>` : ''}
+    <input class="inp" id="exName" placeholder="New exercise, e.g. Face pull" style="flex:1;min-width:180px" aria-label="New exercise name">
+    <select class="sel" id="exGroup" aria-label="Which day it belongs to">${SPLIT.filter((g) => g !== 'Abs').map((g) => `<option ${g === group ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="Abs|weights" ${group === 'Abs' ? 'selected' : ''}>Abs (weights)</option></select>
+    <button class="btn" data-a="addEx">Save &amp; add</button></div></div>`;
 }
+function pickForDay(id) { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; const l = DB.dayLifts[k] || (DB.dayLifts[k] = []); if (!l.includes(id)) l.push(id); }
 // Estimated calories a workout burns, on top of the resting day. Sets are taken to failure unless marked otherwise:
 // - lifts: vigorous weight training, MET 6 (MET 3.5 for sets not to failure), about 3 min per set including rest;
 // - ab circuit: calisthenics at the effort logged for it (hard MET 8, moderate 3.8, easy 2.8), timed from the work (about 2 s a rep; reps per side are quick touches, about 1 s each; plus held seconds).
@@ -895,7 +902,7 @@ function workoutsSection(k) {
   const wb = workoutBurn(k);
   const ck = cardioOn(k).reduce((a, c) => a + cardioKcal(c), 0), tot = wb.kcal + ck, fill = baseBurn() + tot;
   const burnLine = tot ? `<div class="burnline"><span class="mono big">~${tot}</span> kcal from ${wb.kcal && ck ? 'the workout + cardio' : wb.kcal ? 'this workout' : 'cardio'} <span class="muted">· ${[wb.liftSets ? `${wb.liftSets} set${wb.liftSets === 1 ? '' : 's'} to failure` : '', wb.easySets ? `${wb.easySets} not to failure` : '', wb.abMin ? `${wb.abMin} min of circuit work` : '', ck && wb.kcal ? `${ck} from cardio` : ''].filter(Boolean).join(' + ')} · estimate</span>${DB.burns[k] !== fill ? `<button class="btn sm" data-a="burnFill" data-v="${fill}" title="Resting day ${baseBurn()} + ${tot}">Set Burned to ${fill.toLocaleString('en-US')}</button>` : '<span class="small faint">· Burned is up to date</span>'}</div>` : '';
-  return `<div class="section"><div class="section-head"><h2 class="h2">Workout</h2><span class="hint">Pick the day, tap Log, and change any weight you want: nothing goes up unless you change it. ⋯ on a lift renames, moves or removes it.</span></div>
+  return `<div class="section"><div class="section-head"><h2 class="h2">Workout</h2><span class="hint">Pick the day, then add the lifts you're doing from your saved list (or type a new one, it's saved for next time). Tap Log; weights only change when you change them. ⋯ renames or removes a lift.</span></div>
   ${seg}${burnLine}${body}${cardioCard(k)}</div>`;
 }
 
@@ -1728,6 +1735,11 @@ VIEWS.settings = () => {
         <label class="fld" style="flex:1">Key<input class="inp" id="syncKey" type="password" placeholder="${Sync.cfg && Sync.cfg.key ? 'saved ••••••' : 'your Wellness key'}"></label></div>
       <div class="row-flex"><button class="btn primary" data-a="syncSave">${Sync.on() ? 'Save & sync now' : 'Connect'}</button>${Sync.on() ? '<button class="btn danger" data-a="syncOff">Disconnect</button>' : ''}<span class="hint" id="syncMsg"></span></div>
     </div>
+    <div style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px">
+      <b>Start fresh</b>
+      <div class="hint">Deletes every logged food entry and every workout session, on all dates, so you can re-enter them yourself. Your food library and exercise list stay, and so do calories burned, cardio, money and plans. A backup file downloads first.</div>
+      <div class="row-flex"><button class="btn danger" data-a="clearHist">Clear food &amp; workout history</button><span class="small faint">${DB.foods.length} food entries · ${DB.sessions.length} workout sessions</span></div>
+    </div>
     <div class="row-flex"><button class="btn" data-a="export">Export my data (JSON)</button><label class="btn" style="cursor:pointer">Import data<input type="file" accept="application/json" data-c="import" class="sr"></label></div>
     <div class="row-flex"><b style="margin-right:auto">Background</b><label class="btn" style="cursor:pointer">Choose a photo…<input type="file" accept="image/*" data-c="bgPick" class="sr"></label>${(() => { try { return localStorage.getItem('wellness-bg') ? '<button class="btn" data-a="bgClear">Use the default scene</button>' : ''; } catch { return ''; } })()}</div>
     <div class="hint">The glass panels sit over a background scene. Pick any photo from your Mac to use your own; it stays on this Mac. The sun / moon button at the top switches light, dark, or following your Mac.</div>
@@ -1834,8 +1846,11 @@ const A = {
     const name = $('#fName').value.trim(); if (!name) { $('#fName').focus(); return; }
     const srv = num($('#fSrv').value) || 1;
     const lib = DB.foodLibrary.find((f) => f.name.toLowerCase() === name.toLowerCase());
-    DB.foods.push({ id: uid(), date: ui.hDate, meal: $('#fMeal').value, name, qty: lib ? qtyText(srv, lib.serving) : (srv === 1 ? '1 serving' : srv + ' servings'), cal: num($('#fCal').value), p: num($('#fP').value), c: num($('#fC').value), fib: num($('#fFib').value), f: num($('#fF').value), note: lib ? lib.note : '' });
-    save(); render(); toast('Added ' + name);
+    const v = { cal: num($('#fCal').value), p: num($('#fP').value), c: num($('#fC').value), fib: num($('#fFib').value), f: num($('#fF').value) };
+    DB.foods.push({ id: uid(), date: ui.hDate, meal: $('#fMeal').value, name, qty: lib ? qtyText(srv, lib.serving) : (srv === 1 ? '1 serving' : srv + ' servings'), ...v, note: lib ? lib.note : '' });
+    // Anything new is kept in the library (per serving) so next time it fills itself in.
+    if (!lib) DB.foodLibrary.push({ id: uid(), name, serving: '1 serving', cal: Math.round(v.cal / srv), p: r1(v.p / srv), c: r1(v.c / srv), fib: r1(v.fib / srv), f: r1(v.f / srv), note: '' });
+    save(); render(); toast(lib ? 'Added ' + name : `Added ${name} · saved to your food library`);
   },
   delFood: (el) => { DB.foods = DB.foods.filter((x) => x.id !== el.dataset.id); save(); render(); },
   addLib: () => { const n = $('#lName').value.trim(); if (!n) return; DB.foodLibrary.push({ id: uid(), name: n, serving: $('#lSrv').value.trim() || '1 serving', cal: num($('#lCal').value), p: num($('#lP').value), c: num($('#lC').value), fib: num($('#lFib').value), f: num($('#lF').value), note: '' }); save(); render(); },
@@ -1843,8 +1858,20 @@ const A = {
   addEx: () => {
     const n = $('#exName').value.trim(); if (!n) return;
     const [group, forceKind] = $('#exGroup').value.split('|'), body = group === 'Abs' && forceKind !== 'weights';
-    DB.exercises.push({ id: uid(), name: n, group, kind: body ? 'bodyweight' : 'weights', start: body ? [] : [$('#exW1').value, $('#exW2').value, $('#exW3').value].filter((v) => v.trim() !== '').map(num), ...(body ? { pos: abMoves().length } : {}) });
-    save(); render();
+    let ex = DB.exercises.find((e) => !isBodyweight(e) && e.name.toLowerCase() === n.toLowerCase());
+    if (!ex) { ex = { id: uid(), name: n, group, kind: body ? 'bodyweight' : 'weights', start: [], ...(body ? { pos: abMoves().length } : {}) }; DB.exercises.push(ex); }
+    if (!body) pickForDay(ex.id);
+    save(); render(); toast(`${ex.name} saved${body ? '' : ' and added to ' + (ui.hDate === todayKey() ? 'today' : shortDay(ui.hDate))}`);
+  },
+  pickEx: () => { const id = $('#pickEx') && $('#pickEx').value; if (!id) return; pickForDay(id); save(); render(); },
+  unpickEx: (el) => { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; DB.dayLifts[k] = (DB.dayLifts[k] || []).filter((x) => x !== el.dataset.id); if (!DB.dayLifts[k].length) delete DB.dayLifts[k]; save(); render(); },
+  clearHist: () => {
+    const nf = DB.foods.length, ns = DB.sessions.length;
+    if (!confirm(`Delete ALL logged food (${nf} entries) and ALL workout sessions (${ns}) from every date?\n\nYour food library, your exercise list, calories burned, cardio, money and plans are kept.\nA backup file is downloaded first. This can't be undone in the app.`)) return;
+    A.export();
+    DB.foods = []; DB.sessions = []; DB.training = {}; DB.dayLifts = {};
+    ui.logEx = null; ui.logSets = null; ui.ab = null;
+    save(); render(); toast('Food and workout history cleared');
   },
   logEx: (el) => { ui.logEx = ui.logEx === el.dataset.id ? null : el.dataset.id; ui.logSets = null; ui.ruleEx = null; render(); },
   liftSet: (el) => {
