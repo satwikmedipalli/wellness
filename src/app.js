@@ -1924,6 +1924,7 @@ VIEWS.settings = () => {
       <div class="row-flex"><button class="btn danger" data-a="clearHist">Clear food &amp; workout history</button><span class="small faint">${DB.foods.length} food entries · ${DB.sessions.length} workout sessions</span></div>
       <div class="row-flex"><button class="btn danger" data-a="clearFoodLib">Clear food library</button><span class="small faint">${DB.foodLibrary.length} saved foods</span></div>
       <div class="row-flex"><button class="btn danger" data-a="clearExList">Clear exercise list</button><span class="small faint">${DB.exercises.length} saved exercises${DB.sessions.length ? ' · their logged sessions go too' : ''}</span></div>
+      <div class="row-flex"><button class="btn danger" data-a="eraseAll">Erase everything</button><span class="small faint">Plans, choice lists, days, food, workouts, cardio, burns, money, income, trades, loans, cards and dashboards. Keeps your goals, body stats, sync and theme. No backup.</span></div>
       <div class="hint">Anything you log after clearing is saved again automatically.</div>
     </div>
     <div class="row-flex"><button class="btn" data-a="export">Export my data (JSON)</button><label class="btn" style="cursor:pointer">Import data<input type="file" accept="application/json" data-c="import" class="sr"></label></div>
@@ -2060,6 +2061,14 @@ const A = {
     if (!ex) { ex = { id: uid(), name: n, group, kind: body ? 'bodyweight' : 'weights', start: [], ...(body ? { pos: abMoves().length } : {}) }; DB.exercises.push(ex); }
     if (!body) pickForDay(ex.id);
     save(); render(); toast(`${ex.name} saved${body ? '' : ' and added to ' + (ui.hDate === todayKey() ? 'today' : shortDay(ui.hDate))}`);
+  },
+  eraseAll: () => {
+    if (!confirm('Erase everything in Wellness? Plans, days, food, workouts, money, trades and dashboards are deleted here and on the sync server. This can’t be undone.')) return;
+    const settings = DB.settings;
+    DB = Object.assign(defaults(), { settings, plans: [], choiceLists: [], foodLibrary: [], cards: [], dashboards: [] });
+    try { localStorage.removeItem('wellness-focus'); localStorage.removeItem('wellness-review'); } catch {}
+    ui.date = todayKey(); ui.hDate = todayKey(); ui.planId = null; drafts.clear();
+    save(); render(); toast('Everything erased');
   },
   clearFoodLib: () => {
     if (!confirm(`Delete all ${DB.foodLibrary.length} saved foods from the library?\nLogged food entries are not touched. A backup file is downloaded first.`)) return;
