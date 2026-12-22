@@ -65,6 +65,7 @@ const ICON = {
   auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
   cloud: '<path d="M17.5 19H7a5 5 0 1 1 1.2-9.9A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19z"/>',
   food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 0-3 2.5-3 6s1.4 4 3 4v8"/>',
+  workout: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
   dollar: '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
 };
 const ic = (n, s = 16, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
@@ -352,11 +353,11 @@ setInterval(() => {
 }, 60 * 1000);
 
 // ---------- shell ----------
-const NAV = [['today', 'Today'], ['week', 'Week'], ['plans', 'Plans'], ['log', 'Log'], ['health', 'Health'], ['spending', 'Money'], ['summary', 'Dashboard'], ['settings', 'Settings']];
+const NAV = [['today', 'Today'], ['week', 'Week'], ['plans', 'Plans'], ['log', 'Log'], ['health', 'Food'], ['workout', 'Workout'], ['spending', 'Money'], ['summary', 'Dashboard'], ['settings', 'Settings']];
 // ---------- glass shell: docks, top bar, theme, quick actions ----------
-const NAV_DESC = { today: 'Your plan for the day, live', week: 'The week at a glance', plans: 'Day templates and blocks', log: 'Every day, scored', health: 'Food, burn, deficit and workouts', spending: 'Spending and income, net and savings rate', summary: 'Build-your-own dashboards', settings: 'Goals, sync and updates' };
+const NAV_DESC = { today: 'Your plan for the day, live', week: 'The week at a glance', plans: 'Day templates and blocks', log: 'Every day, scored', health: 'Food, calories left, protein, water, weight', workout: 'Lifts, ab circuit and cardio', spending: 'Spending and income, net and savings rate', summary: 'Build-your-own dashboards', settings: 'Goals, sync and updates' };
 function dockHTML(side) {
-  return `<span class="dind" aria-hidden="true"></span>` + NAV.map(([k, l]) => `<button class="dk ${ui.view === k ? 'on' : ''}" data-a="go" data-v="${k}" ${ui.view === k ? 'aria-current="page"' : ''} aria-label="${l}">${ic(k, 17)}${side ? `<span class="dtip">${l}</span>` : `<span class="dtx">${l}</span>`}</button>`).join('');
+  return `<span class="dind" aria-hidden="true"></span>` + NAV.map(([k, l]) => `<button class="dk ${ui.view === k ? 'on' : ''}" data-a="go" data-v="${k}" ${ui.view === k ? 'aria-current="page"' : ''} aria-label="${l}">${ic(k === 'health' ? 'food' : k, 17)}${side ? `<span class="dtip">${l}</span>` : `<span class="dtx">${l}</span>`}</button>`).join('');
 }
 function placeDock(nav) {
   const cur = nav && nav.querySelector('.dk.on'), ind = nav && nav.querySelector('.dind');
@@ -414,11 +415,11 @@ function renderNav() {
 }
 addEventListener('resize', () => { placeDock($('#nav')); placeDock($('#nav2')); });
 const CMD_ACTIONS = [
-  { k: 'food', label: 'Log food', desc: 'Add something you ate today', run: () => { ui.hDate = todayKey(); go('health'); setTimeout(() => { const f = $('#fName'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50); } },
-  { k: 'dollar', label: 'Add an expense', desc: 'Log a purchase', run: () => { go('spending'); setTimeout(() => { const f = $('#eItem'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50); } },
+  { k: 'food', label: 'Log food', desc: 'Add something you ate today', run: () => { ui.hDate = todayKey(); go('health'); setTimeout(() => { const f = $('#fq'); if (f) f.focus(); }, 50); } },
+  { k: 'dollar', label: 'Add an expense', desc: 'Log a purchase', run: () => { ui.mTab = 'tx'; ui.mQ = ''; go('spending'); setTimeout(() => { const f = $('#eItem'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50); } },
   { k: 'dollar', label: 'Add income', desc: 'Log pay or a stock sale', run: () => { ui.mTab = 'income'; go('spending'); setTimeout(() => { const f = $('#iAmt'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50); } },
-  { k: 'health', label: 'Log cardio', desc: 'Treadmill, run, stairs, rowing, bike', run: () => { ui.hDate = todayKey(); go('health'); setTimeout(() => { const f = $('#cMin'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 60); } },
-  { k: 'health', label: 'Log a workout', desc: 'Open today’s workout', run: () => { ui.hDate = todayKey(); go('health'); setTimeout(() => { const w = document.querySelector('.seg.daytype'); if (w) w.scrollIntoView({ block: 'start' }); }, 50); } }
+  { k: 'workout', label: 'Log cardio', desc: 'Treadmill, run, stairs, rowing, bike', run: () => { ui.hDate = todayKey(); go('workout'); setTimeout(() => { const f = $('#cMin'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 60); } },
+  { k: 'workout', label: 'Log a workout', desc: 'Open today’s workout', run: () => { ui.hDate = todayKey(); go('workout'); setTimeout(() => { const w = document.querySelector('.seg.daytype'); if (w) w.scrollIntoView({ block: 'start' }); }, 50); } }
 ];
 function cmdItems(q) {
   const items = [...CMD_ACTIONS.map((x) => ({ ...x, kind: 'Action' })), ...NAV.map(([k, l]) => ({ k, label: l, desc: NAV_DESC[k] || '', kind: 'Go to', run: () => go(k) }))];
@@ -430,7 +431,7 @@ function renderCmd() {
   if (!ui.cmd) { box.innerHTML = ''; return; }
   const list = cmdItems(ui.cmdQ || '');
   box.innerHTML = `<div class="cmdback" data-a="cmdClose"></div><div class="cmdbox" role="dialog" aria-label="Quick actions"><label class="cmdin">${ic('search', 16)}<input id="cmdQ" placeholder="Search pages or actions…" value="${esc(ui.cmdQ || '')}" data-i="cmdQ" autocomplete="off"><kbd>esc</kbd></label>
-    <div class="cmdlist">${list.map((x, i) => `<button class="cmdrow ${i === (ui.cmdSel || 0) ? 'on' : ''}" data-a="cmdRun" data-i="${i}"><span class="cmdic">${ic(x.k, 16)}</span><span><b>${esc(x.label)}</b><small>${esc(x.desc)}</small></span><em>${x.kind}</em></button>`).join('') || '<div class="hint" style="padding:12px">Nothing matches.</div>'}</div></div>`;
+    <div class="cmdlist">${list.map((x, i) => `<button class="cmdrow ${i === (ui.cmdSel || 0) ? 'on' : ''}" data-a="cmdRun" data-i="${i}"><span class="cmdic">${ic(x.k === 'health' ? 'food' : x.k, 16)}</span><span><b>${esc(x.label)}</b><small>${esc(x.desc)}</small></span><em>${x.kind}</em></button>`).join('') || '<div class="hint" style="padding:12px">Nothing matches.</div>'}</div></div>`;
   const inp = $('#cmdQ'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
 }
 // What you've typed but not saved yet, by input id. A redraw from sync or a timer puts it back,
@@ -813,7 +814,7 @@ VIEWS.log = () => {
 function qtyText(srv, serving) {
   if (srv === 1) return serving;
   const m = /^([\d.]+)\s*(.*)$/.exec(serving);
-  if (m) return r1(srv * num(m[1])) + ' ' + m[2];
+  if (m) { const n = r1(srv * num(m[1])), u = m[2]; return n + ' ' + (n !== 1 && /^[a-z]{3,}$/i.test(u) && !/s$/i.test(u) ? u + 's' : u); }
   return srv + ' × ' + serving;
 }
 const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Drinks'];
@@ -1508,8 +1509,7 @@ function incomeView() {
   const pm = addMonths(mk, -1), pe = sumAmt(incomeIn(pm + '-01', pm + '-31'));
   const srcs = groupBy(inc, (x) => x.source);
   const rows = inc.map((e, i) => `<tr${tip(esc(e.item || e.source), [['Amount', `<b>${signed(e.amount)}</b>`], ...(e.trade ? [['Before tax', signed(e.gross)], ['Tax set aside', money(e.tax)]] : []), ['Date', longDay(e.date)], ['Source', esc(e.source)], ['Share of the month', pctTxt(e.amount, earned)]], [], e.auto ? 'Added by your pay schedule' : e.trade ? 'From your Trades list — edit it there' : '')}><td class="g">${i + 1}</td><td class="mono">${shortDay(e.date)}</td><td>${esc(e.item || '')}${e.auto ? ' <span class="faint small">· auto</span>' : ''}</td><td class="small">${esc(e.source)}</td><td class="mono r ${e.amount < 0 ? 'neg' : ''}">${signed(e.amount)}</td><td class="c">${e.trade ? '<span class="faint">—</span>' : `<button class="icon-btn" data-a="delInc" data-id="${e.id}" aria-label="Remove ${esc(e.item || e.source)}">${ic('x', 13)}</button>`}</td></tr>`).join('');
-  return `<div class="head"><div class="head-title"><span class="kicker">Money · Income</span><h1 class="h1">${monthLabel(mk).split(' ')[0]}</h1></div>${dateNav('sNav', 'This month')}</div>
-  <div class="stats">
+  return `<div class="stats">
     <div class="stat hit"${tip('Earned · ' + monthLabel(mk), [['Total', `<b>${money(earned)}</b>`], [`${MON[+pm.slice(5) - 1]}`, money(pe)], ['Change', chg(earned, pe)], ['Entries', inc.length]])}><span class="k">Earned · ${MON[+mk.slice(5) - 1]}</span><span class="v">${money(earned)}</span><span class="small faint">${pe ? chg(earned, pe) + ' vs ' + MON[+pm.slice(5) - 1].slice(0, 3) : 'nothing logged last month'}</span></div>
     <div class="stat"><span class="k">Spent</span><span class="v">${money(spent)}</span></div>
     <div class="stat hit"${tip('Net', [['Earned', money(earned)], ['Spent', money(spent)], ['Left over', `<b>${signed(net)}</b>`]])}><span class="k">Net</span><span class="v ${net < 0 ? 'neg' : ''}">${signed(net)}</span></div>
@@ -1537,8 +1537,7 @@ function incomeView() {
     ${rows ? `<tr class="total"><td></td><td colspan="3">Total</td><td class="mono r">${signed(earned)}</td><td></td></tr>` : ''}
   </table>
   <div class="addbar"><label class="fld">Date<input class="inp" type="date" id="iDate" value="${tk}"></label><label class="fld" style="flex:1;min-width:160px">What<input class="inp" id="iItem" placeholder="Paycheck, dividend…"></label><label class="fld">Source<select class="sel" id="iSrc">${(DB.incomeSources || ['Salary', 'Stocks']).map((s) => `<option>${esc(s)}</option>`).join('')}</select></label><label class="fld">Amount<input class="inp num" id="iAmt" placeholder="0.00"></label><button class="btn primary" data-a="addInc">Add</button></div></div>
-  <div class="hint" style="margin-top:8px">Amounts are take-home. Trades below add their profit or loss here automatically; log dividends here as Stocks.</div>
-  ${tradesSection(mk)}`;
+  <div class="hint" style="margin-top:8px">Amounts are take-home. Trades (their own tab) add their profit or loss here automatically; log dividends here as Stocks.</div>`;
 }
 const moneyTabs = () => `<div class="bitabs"><div class="seg bi"><button class="${ui.mTab !== 'income' ? 'on' : ''}" data-a="mTab" data-t="spend">Spending</button><button class="${ui.mTab === 'income' ? 'on' : ''}" data-a="mTab" data-t="income">Income</button></div></div>`;
 { const spendView = VIEWS.spending; VIEWS.spending = () => moneyTabs() + (ui.mTab === 'income' ? incomeView() : spendView()); }
@@ -2364,6 +2363,575 @@ setInterval(() => {
   const active = document.activeElement;
   if (ui.view === 'today' && !ui.editDay && !(active && active.matches('input,textarea,select'))) render();
 }, 60 * 1000);
+
+// ===================== FOOD (v40) =====================
+// Food page: calories left, protein pacing, water | quick add and meal cards | streaks and weight,
+// then a 14/30-day trend and the food library. Workouts moved to their own page (VIEWS.workout).
+const WATER_GOAL = 8; // glasses of 250 ml
+const EAT_FROM = 8 * 60, EAT_TO = 21 * 60; // protein pacing spreads the goal over 8 AM – 9 PM
+const mealNow = () => { const h = new Date().getHours(); return h < 11 ? 'Breakfast' : h < 16 ? 'Lunch' : h < 21 ? 'Dinner' : 'Snack'; };
+function foodStats() { // last eaten date and how often, by lowercased name
+  const m = {};
+  DB.foods.forEach((f) => { const k = f.name.toLowerCase(); const x = m[k] || (m[k] = { last: '', n: 0, entry: f }); x.n++; if (f.date >= x.last) { x.last = f.date; x.entry = f; } });
+  return m;
+}
+function libFind(q, st) {
+  q = String(q || '').trim().toLowerCase(); if (!q) return null;
+  const L = DB.foodLibrary;
+  const exact = L.find((f) => f.name.toLowerCase() === q); if (exact) return exact;
+  st = st || foodStats();
+  const rank = (f) => (f.fav ? '2' : '1') + ((st[f.name.toLowerCase()] || {}).last || '');
+  const by = (list) => list.sort((a, b) => rank(b).localeCompare(rank(a)))[0] || null;
+  return by(L.filter((f) => f.name.toLowerCase().startsWith(q))) || by(L.filter((f) => f.name.toLowerCase().includes(q)))
+    || by(L.filter((f) => q.split(/\s+/).every((w) => f.name.toLowerCase().includes(w))));
+}
+// "2 eggs", "1.5 roti", "roti x2", "half bagel" → { srv, name }
+function parseQuick(s) {
+  s = String(s || '').trim();
+  let m = /^(\d+(?:\.\d+)?|½|half)\s*(?:x|×)?\s+(.+)$/i.exec(s);
+  if (m) return { srv: /^(½|half)$/i.test(m[1]) ? 0.5 : num(m[1]), name: m[2].trim() };
+  m = /^(.+?)\s*(?:x|×)\s*(\d+(?:\.\d+)?)$/i.exec(s);
+  if (m) return { srv: num(m[2]), name: m[1].trim() };
+  return { srv: 1, name: s };
+}
+function foodEntry(k, meal, lib, srv) {
+  return { id: uid(), date: k, meal, name: lib.name, qty: qtyText(srv, lib.serving), cal: Math.round(lib.cal * srv), p: r1(lib.p * srv), c: r1(lib.c * srv), fib: r1(lib.fib * srv), f: r1(lib.f * srv), note: lib.note || '' };
+}
+// A day meets a goal: protein / fiber at or over target; deficit needs a burned number.
+const foodGoals = () => { const S = DB.settings; return { p: num(S.proteinTarget) || 70, fib: num(S.fiberTarget) || 20, def: num(S.deficitGoal) || 500 }; };
+function metOn(kind, k) {
+  const t = foodTotals(k), G = foodGoals();
+  if (!t.n) return false;
+  if (kind === 'p') return t.p >= G.p;
+  if (kind === 'fib') return t.fib >= G.fib;
+  return DB.burns[k] != null && DB.burns[k] - t.cal >= G.def;
+}
+function streakOf(kind) { // today counts once it's met; until then the streak runs to yesterday
+  const tk = todayKey(); let k = metOn(kind, tk) ? tk : addDays(tk, -1), n = 0;
+  while (n < 400 && metOn(kind, k)) { n++; k = addDays(k, -1); }
+  return n;
+}
+function estBurn(k) { return baseBurn() + workoutBurn(k).kcal + cardioOn(k).reduce((a, c) => a + cardioKcal(c), 0); }
+const kcal = (n) => Math.round(n).toLocaleString('en-US');
+
+function foodTrend(range) {
+  const tk = todayKey(), G = foodGoals();
+  const keys = Array.from({ length: range }, (_, i) => addDays(tk, i - range + 1));
+  const rows = keys.map((k) => { const t = foodTotals(k), b = DB.burns[k]; return { k, t, b, def: t.n && b != null ? b - t.cal : null }; });
+  const W = 640, H = 200, L = 46, R = 10, T = 12, B = 24, pw = W - L - R, ph = H - T - B, slot = pw / range, bw = Math.max(4, Math.min(18, slot - 4));
+  const maxC = niceMax(Math.max(1000, ...rows.map((r) => Math.max(r.t.cal, r.def || 0, G.def))));
+  const Y = (v) => T + ph - (Math.max(0, v) / maxC) * ph;
+  const grid = (max, yf, fmt) => [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${yf(max * f)}" y2="${yf(max * f)}" class="cg"/><text x="${L - 6}" y="${yf(max * f) + 3.5}" class="ct" text-anchor="end">${fmt(max * f)}</text>`).join('');
+  const lab = (i, k) => (i === 0 || i === range - 1 || (range <= 14 ? i % 2 === 0 : i % 5 === 0)) ? `<text x="${L + i * slot + slot / 2}" y="${H - 6}" class="ct" text-anchor="middle">${+k.slice(8)}</text>` : '';
+  const bar = (x, h) => (h > 0 ? `<path d="M${x},${T + ph} v${-(Math.max(3, h) - 3)} q0,-3 3,-3 h${bw - 6} q3,0 3,3 v${Math.max(3, h) - 3} z" class="cb"/>` : '');
+  const pts = rows.map((r, i) => (r.def == null ? null : [L + i * slot + slot / 2, Y(r.def)]));
+  let line = '', run = [];
+  pts.forEach((p, i) => { if (p) run.push(p); if ((!p || i === pts.length - 1) && run.length) { line += run.length > 1 ? `<path d="${run.map((q, j) => `${j ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('')}" class="cl fdef"/>` : ''; line += run.map((q) => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="3.5" class="cdot fdef"/>`).join(''); run = []; } });
+  const calBars = rows.map((r, i) => { const x = L + i * slot + (slot - bw) / 2;
+    return `<g class="hit"${tip(longDay(r.k), [['Eaten', `<b>${r.t.n ? kcal(r.t.cal) : '—'}</b>`], ['Burned', r.b != null ? kcal(r.b) : '—'], ['Deficit', r.def != null ? `${kcal(r.def)} <span class="tt-m">· goal ${kcal(G.def)}</span>` : '—'], ['Protein', r.t.n ? r1(r.t.p) + ' g' : '—']], [], r.k === ui.hDate ? '' : 'Click to open this day')} data-a="hGo" data-k="${r.k}"><rect x="${L + i * slot}" y="${T}" width="${slot}" height="${ph}" fill="transparent"/>${bar(x, (r.t.cal / maxC) * ph)}</g>`; }).join('');
+  const goalY = Y(G.def);
+  const cal = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Calories eaten and deficit, last ${range} days">${grid(maxC, Y, (v) => kcal(v))}
+    <line x1="${L}" x2="${W - R}" y1="${goalY}" y2="${goalY}" class="fgoal"/>${calBars}${line}${keys.map((k, i) => lab(i, k)).join('')}</svg>
+    <div class="legend"><span><i class="sw sq"></i>Eaten</span><span><i class="sw fdef"></i>Deficit</span><span><i class="sw fgoalk"></i>Deficit goal ${kcal(G.def)}</span></div>`;
+  const maxP = niceMax(Math.max(G.p * 1.2, ...rows.map((r) => r.t.p)));
+  const YP = (v) => T + ph - (v / maxP) * ph;
+  const pBars = rows.map((r, i) => { const x = L + i * slot + (slot - bw) / 2;
+    return `<g class="hit"${tip(longDay(r.k), [['Protein', `<b>${r.t.n ? r1(r.t.p) + ' g' : '—'}</b> <span class="tt-m">· goal ${G.p} g</span>`], ['Fiber', r.t.n ? r1(r.t.fib) + ' g' : '—']])} data-a="hGo" data-k="${r.k}"><rect x="${L + i * slot}" y="${T}" width="${slot}" height="${ph}" fill="transparent"/>${bar(x, (r.t.p / maxP) * ph).replace('class="cb"', `class="cb${r.t.p >= G.p ? '' : ' soft'}"`)}</g>`; }).join('');
+  const prot = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Protein per day, last ${range} days">${grid(maxP, YP, (v) => Math.round(v) + ' g')}
+    <line x1="${L}" x2="${W - R}" y1="${YP(G.p)}" y2="${YP(G.p)}" class="fgoal"/>${pBars}${keys.map((k, i) => lab(i, k)).join('')}</svg>
+    <div class="legend"><span><i class="sw sq"></i>Goal hit</span><span><i class="sw sq soft"></i>Under goal</span><span><i class="sw fgoalk"></i>Goal ${G.p} g</span></div>`;
+  return { cal, prot };
+}
+
+function weightCard() {
+  const W = DB.weights || {}, ks = Object.keys(W).sort(), tk = todayKey();
+  const avgTo = (end) => { const v = ks.filter((k) => k <= end && k > addDays(end, -7)).map((k) => num(W[k])); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const last = ks[ks.length - 1], a7 = last ? avgTo(last) : null, a7b = last ? avgTo(addDays(last, -28)) : null;
+  const today = W[ui.hDate];
+  let spark = '';
+  const span = ks.filter((k) => k > addDays(tk, -60));
+  if (span.length >= 2) {
+    const SW = 280, SH = 70, vals = span.map((k) => num(W[k])), lo = Math.min(...vals) - 0.3, hi = Math.max(...vals) + 0.3;
+    const X = (k) => 4 + (dayDiff(addDays(tk, -59), k) / 59) * (SW - 8), Y = (v) => 4 + (1 - (v - lo) / (hi - lo)) * (SH - 8);
+    const avg = span.map((k) => [X(k), Y(avgTo(k))]);
+    spark = `<svg viewBox="0 0 ${SW} ${SH}" class="chart wspark" role="img" aria-label="Weight over the last 60 days">
+      ${span.map((k) => `<circle cx="${X(k).toFixed(1)}" cy="${Y(num(W[k])).toFixed(1)}" r="2.6" class="wpt"${tip(longDay(k), [['Weighed', `<b>${r1(num(W[k]))} kg</b>`], ['7-day average', r1(avgTo(k)) + ' kg']])}/>`).join('')}
+      <path d="${avg.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('')}" class="cl"/></svg>
+      <div class="legend"><span><i class="sw dotk"></i>Each weigh-in</span><span><i class="sw"></i>7-day average</span></div>`;
+  }
+  const d = a7 != null && a7b != null ? a7 - a7b : null;
+  return `<div class="tcard">
+    <div class="row-flex" style="justify-content:space-between"><span class="tk">Weight</span><span class="tsub">${last ? 'last ' + shortDay(last) : 'weekly check-in'}</span></div>
+    <div class="row-flex" style="align-items:baseline;gap:10px"><span class="tbig tsm">${a7 != null ? r1(a7) : '—'}</span><span class="tsub">kg · 7-day average${d != null ? ` · ${d > 0 ? '+' : d < 0 ? '−' : '±'}${r1(Math.abs(d))} kg vs 4 weeks ago` : ''}</span></div>
+    ${spark || `<div class="tsub">Weigh in once or twice a week, same time of day. The average smooths out water swings.</div>`}
+    <div class="row-flex" style="flex-wrap:nowrap"><input class="inp num" id="wKg" placeholder="${today != null ? r1(num(today)) : (a7 != null ? r1(a7) : '65.5')}" inputmode="decimal" aria-label="Weight in kg for ${shortDay(ui.hDate)}" style="width:90px">
+      <button class="btn sm" data-a="wLog">${today != null ? 'Update' : 'Log'} ${ui.hDate === tk ? 'today' : shortDay(ui.hDate)}</button>${today != null ? `<button class="icon-btn" data-a="wDel" aria-label="Remove ${shortDay(ui.hDate)}’s weight">${ic('x', 13)}</button>` : ''}</div>
+  </div>`;
+}
+
+VIEWS.health = () => {
+  const k = ui.hDate, tk = todayKey(), isToday = k === tk, S = DB.settings, G = foodGoals();
+  const t = foodTotals(k), burn = DB.burns[k], est = estBurn(k), st = foodStats();
+  const foods = DB.foods.filter((x) => x.date === k);
+
+  // ---- left: calories left, protein pacing, water
+  const burnUse = burn != null ? burn : est, budget = burnUse - G.def, left = Math.round(budget - t.cal);
+  const calLeft = `<div class="tcard fleft">
+    <span class="tk">${left >= 0 ? 'Calories left' : 'Over by'}</span>
+    <div class="tbig">${kcal(Math.abs(left))}</div>
+    <div class="tbar"><i style="width:${Math.min(100, pct(t.cal, Math.max(1, budget)))}%"></i></div>
+    <div class="fmath"><span>Burned</span><b>${kcal(burnUse)}${burn == null ? ' <em>est.</em>' : ''}</b><span>− deficit goal</span><b>${kcal(G.def)}</b><span>− eaten</span><b>${kcal(t.cal)}</b></div>
+    <div class="row-flex" style="flex-wrap:nowrap;gap:6px"><label class="tsub" for="burnIn">Burned</label><input class="inp num" id="burnIn" style="width:96px" value="${burn ?? ''}" placeholder="${kcal(est)}" data-c="burn" aria-label="Calories burned">
+      ${burn == null ? `<button class="btn ghost sm" data-a="fBurnEst">Use estimate</button>` : ''}</div>
+    <div class="tsub">${burn == null ? `Estimate: resting ${kcal(baseBurn())} + workout and cardio. Type your watch’s number to replace it.` : `Your number. Estimate was ${kcal(est)}.`}</div>
+  </div>`;
+  const C = 289, pOff = (C * (1 - Math.min(1, t.p / G.p))).toFixed(1);
+  let pace;
+  if (isToday) {
+    const now = nowMins(), frac = Math.max(0, Math.min(1, (now - EAT_FROM) / (EAT_TO - EAT_FROM))), aim = Math.round(G.p * frac);
+    pace = t.p >= G.p ? 'Goal hit for today.' : now < EAT_FROM ? `${G.p} g to spread over the day.` : t.p + 1 >= aim ? `On track: ${Math.round(t.p)} g by now, aim was ${aim} g.` : `Behind: ${Math.round(t.p)} g so far. Aim for ${aim} g by now.`;
+  } else pace = !t.n ? 'Nothing logged.' : t.p >= G.p ? 'Goal hit.' : `Missed by ${Math.round(G.p - t.p)} g.`;
+  const protein = `<div class="tcard">
+    <div class="tprot"><svg width="96" height="96" viewBox="0 0 110 110" role="img" aria-label="Protein ${Math.round(t.p)} of ${G.p} grams"><circle cx="55" cy="55" r="46" fill="none" stroke="var(--line2)" stroke-width="10"/><circle cx="55" cy="55" r="46" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${pOff}" transform="rotate(-90 55 55)"/><text x="55" y="56" text-anchor="middle" class="ringv">${Math.round(t.p)} g</text><text x="55" y="74" text-anchor="middle" class="ringk">of ${G.p}</text></svg>
+    <div><span class="tk">Protein</span><div class="tline">${pace}</div></div></div>
+    <div class="fmac">${[['Fiber', t.fib, G.fib, 'g'], ['Carbs', t.c, 0, 'g'], ['Fat', t.f, 0, 'g']].map(([l, v, g, u]) => `<div><span>${l}</span><b>${r1(v)} ${u}</b>${g ? `<div class="tbar"><i style="width:${Math.min(100, pct(v, g))}%"></i></div><small>of ${g} ${u}</small>` : ''}</div>`).join('')}</div>
+  </div>`;
+  const wN = (DB.water || {})[k] || 0;
+  const water = `<div class="tcard">
+    <div class="row-flex" style="justify-content:space-between"><span class="tk">Water</span><span class="tsub">${wN} of ${WATER_GOAL} glasses · ${r1(wN * 0.25)} L</span></div>
+    <div class="glasses" role="group" aria-label="Glasses of water">${Array.from({ length: Math.max(WATER_GOAL, wN) }, (_, i) => `<button class="glass ${i < wN ? 'on' : ''}" data-a="water" data-n="${i + 1}" aria-label="${i + 1} glass${i ? 'es' : ''}" aria-pressed="${i < wN}"><svg width="18" height="22" viewBox="0 0 18 22"><path d="M2 2h14l-1.6 17.2a2 2 0 0 1-2 1.8H5.6a2 2 0 0 1-2-1.8z" class="gl"/><path d="M3.4 8h11.2l-1.2 11.1a1 1 0 0 1-1 .9H5.6a1 1 0 0 1-1-.9z" class="gw"/></svg></button>`).join('')}
+      <button class="glass add" data-a="water" data-n="${wN + 1}" aria-label="One more glass">${ic('plus', 13, 2.4)}</button></div>
+  </div>`;
+
+  // ---- middle: quick add + meal cards
+  const recent = Object.entries(st).sort((a, b) => b[1].last.localeCompare(a[1].last) || b[1].n - a[1].n).slice(0, 8).map(([, v]) => v.entry.name);
+  const favs = DB.foodLibrary.filter((f) => f.fav).map((f) => f.name).filter((n) => !recent.includes(n));
+  const chip = (n, star) => `<button class="chip fchip2" data-a="fChip" data-n="${esc(n)}">${star ? '★ ' : ''}${esc(n)}</button>`;
+  const meals = DB.meals || [];
+  const curMeal = ui.fMeal || (isToday ? mealNow() : 'Lunch');
+  const quick = `<div class="tcard fquick">
+    <div class="row-flex" style="justify-content:space-between"><h1 class="th1">Add food</h1>
+      <div class="seg sm" role="group" aria-label="Meal">${MEALS.map((m) => `<button class="${m === curMeal ? 'on' : ''}" data-a="fMeal" data-m="${m}" aria-pressed="${m === curMeal}">${m}</button>`).join('')}</div></div>
+    <div class="fqrow"><span class="fqic">${ic('search', 16)}</span><input class="inp" id="fq" placeholder="Type “2 eggs”, “1.5 roti”, “bagel”… then Enter" autocomplete="off" data-i="fq" aria-label="Food and how much"><button class="btn primary" data-a="fQuick">Add to ${curMeal}</button></div>
+    <div class="fqprev" id="fqPrev"></div>
+    <div class="addbar fqman" id="fqMan" hidden>
+      <span class="small">Not in your library yet. Per serving:</span>
+      <label class="fld">Serving<input class="inp" id="fSrvTxt" placeholder="1 serving" style="width:110px"></label>
+      <label class="fld">Cal<input class="inp num" id="fCal"></label><label class="fld">Protein<input class="inp num" id="fP"></label><label class="fld">Carbs<input class="inp num" id="fC"></label><label class="fld">Fiber<input class="inp num" id="fFib"></label><label class="fld">Fat<input class="inp num" id="fF"></label>
+    </div>
+    ${recent.length || favs.length ? `<div class="chips"><span class="tk fck">Recent</span>${favs.map((n) => chip(n, true)).join('')}${recent.map((n) => chip(n, (DB.foodLibrary.find((f) => f.name === n) || {}).fav)).join('')}</div>` : ''}
+    ${meals.length ? `<div class="chips"><span class="tk fck">Saved meals</span>${meals.map((m) => `<span class="chip fsaved"><button data-a="fUseMeal" data-id="${m.id}">${esc(m.name)} <span class="faint">${kcal(m.items.reduce((a, x) => a + x.cal, 0))} cal</span></button><button class="x" data-a="fDelMeal" data-id="${m.id}" aria-label="Delete saved meal ${esc(m.name)}">${ic('x', 11, 2.4)}</button></span>`).join('')}</div>` : ''}
+  </div>`;
+  const yk = addDays(k, -1);
+  const mealCards = MEALS.map((m) => {
+    const items = foods.filter((x) => x.meal === m), y = DB.foods.filter((x) => x.date === yk && x.meal === m);
+    const tc = items.reduce((a, x) => a + x.cal, 0), tp = items.reduce((a, x) => a + x.p, 0);
+    if (!items.length && m === 'Drinks' && !y.length) return '';
+    return `<div class="tcard fmeal ${items.length ? '' : 'empty'} ${m === curMeal ? 'cur' : ''}">
+      <div class="fmh"><button class="fmt" data-a="fMeal" data-m="${m}" title="Add to ${m}">${m}</button><span class="tsub">${items.length ? `${kcal(tc)} cal · ${r1(tp)} g protein` : 'nothing yet'}</span>
+        <span style="flex:1"></span>${y.length ? `<button class="btn ghost sm" data-a="fCopyY" data-m="${m}"${tip('Yesterday’s ' + m.toLowerCase(), y.map((x) => [esc(x.name), kcal(x.cal) + ' cal']))}>Copy yesterday</button>` : ''}${items.length ? `<button class="btn ghost sm" data-a="fSaveMeal" data-m="${m}">Save as meal</button>` : ''}</div>
+      ${items.map((x) => `<div class="frow"><span class="fn">${esc(x.name)}${x.note === 'estimate' ? ' <span class="esttag">est.</span>' : ''}</span><span class="fq">${esc(x.qty)}</span><span class="mono">${kcal(x.cal)}</span><span class="mono fp">${r1(x.p)} g</span><button class="icon-btn" data-a="delFood" data-id="${x.id}" aria-label="Remove ${esc(x.name)}">${ic('x', 12)}</button></div>`).join('')}
+    </div>`;
+  }).join('');
+
+  // ---- right: streaks, weight
+  const dots = (kind) => Array.from({ length: 14 }, (_, i) => { const d = addDays(tk, i - 13), on = metOn(kind, d); return `<i class="${on ? 'on' : ''} ${d === tk ? 'td' : ''}" title="${shortDay(d)}${on ? ' · hit' : ''}"></i>`; }).join('');
+  const streaks = `<div class="tcard">
+    <span class="tk">Streaks</span>
+    ${[['p', `Protein ${G.p} g`], ['fib', `Fiber ${G.fib} g`], ['def', `Deficit ${kcal(G.def)}`]].map(([kd, l]) => { const n = streakOf(kd); return `<div class="fstreak"><div><b>${n}</b><span>${n === 1 ? 'day' : 'days'}</span></div><div><span class="tsub">${l}</span><div class="sdots">${dots(kd)}</div></div></div>`; }).join('')}
+    <div class="tsub">Last 14 days. Today joins the streak once you hit the goal.</div>
+  </div>`;
+
+  // ---- below: trend + library
+  const range = ui.fRange || 14, tr = foodTrend(range);
+  const trend = `<div class="fwide">
+    <section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Calories</h2><div class="seg sm" role="group" aria-label="Range">${[14, 30].map((n) => `<button class="${range === n ? 'on' : ''}" data-a="fRange" data-n="${n}">${n} days</button>`).join('')}</div></div>${tr.cal}</section>
+    <section class="tcard"><h2 class="th2">Protein</h2>${tr.prot}</section></div>`;
+  const libRows = [...DB.foodLibrary].sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || ((st[b.name.toLowerCase()] || {}).last || '').localeCompare((st[a.name.toLowerCase()] || {}).last || '') || a.name.localeCompare(b.name)).map((f) => {
+    const s = st[f.name.toLowerCase()];
+    const cell = (fld, w) => `<td><input class="inp num cell" value="${esc(f[fld])}" data-c="libSet" data-id="${f.id}" data-f="${fld}" aria-label="${esc(f.name)} ${fld}" style="width:${w}px"></td>`;
+    return `<tr data-n="${esc(f.name.toLowerCase())}"><td class="c"><button class="star ${f.fav ? 'on' : ''}" data-a="libFav" data-id="${f.id}" aria-pressed="${!!f.fav}" aria-label="${f.fav ? 'Unstar' : 'Star'} ${esc(f.name)}">★</button></td>
+      <td><b>${esc(f.name)}</b>${f.note === 'estimate' ? ` <button class="esttag" data-a="libChecked" data-id="${f.id}" title="These numbers are a guess. Fix them, then click to mark checked.">estimate · mark checked</button>` : ''}</td>
+      <td><input class="inp cell" value="${esc(f.serving)}" data-c="libSet" data-id="${f.id}" data-f="serving" aria-label="${esc(f.name)} serving" style="width:96px"></td>
+      ${cell('cal', 64)}${cell('p', 56)}${cell('c', 56)}${cell('fib', 56)}${cell('f', 56)}
+      <td class="small ${s ? '' : 'faint'}">${s ? shortDay(s.last) + (s.n > 1 ? ` · ${s.n}×` : '') : 'never'}</td>
+      <td class="c"><button class="icon-btn" data-a="delLib" data-id="${f.id}" aria-label="Remove ${esc(f.name)} from the library">${ic('x', 13)}</button></td></tr>`;
+  }).join('');
+  const library = `<section class="tcard flib">
+    <div class="row-flex" style="justify-content:space-between"><h2 class="th2">Food library <span class="tsub">${DB.foodLibrary.length} foods · per serving</span></h2>
+      <label class="fsearch">${ic('search', 14)}<input class="inp" id="libQ" placeholder="Search your foods" data-i="libQ" aria-label="Search your foods"></label></div>
+    <div class="sheet"><table><colgroup><col style="width:40px"><col><col style="width:112px"><col style="width:80px"><col style="width:84px"><col style="width:72px"><col style="width:72px"><col style="width:72px"><col style="width:120px"><col style="width:44px"></colgroup>
+      <tr><th></th><th>Food</th><th>Serving</th><th>Cal</th><th>Protein</th><th>Carbs</th><th>Fiber</th><th>Fat</th><th>Last eaten</th><th></th></tr>
+      ${libRows || '<tr><td></td><td colspan="9" class="faint">Your library is empty. Anything you add above is saved here for next time.</td></tr>'}</table>
+    <div class="addbar"><input class="inp" id="lName" placeholder="Food" style="flex:1;min-width:160px" aria-label="Food name"><input class="inp" id="lSrv" placeholder="Serving" style="width:110px" aria-label="Serving"><input class="inp num" id="lCal" placeholder="Cal" aria-label="Calories"><input class="inp num" id="lP" placeholder="P" aria-label="Protein"><input class="inp num" id="lC" placeholder="C" aria-label="Carbs"><input class="inp num" id="lFib" placeholder="Fib" aria-label="Fiber"><input class="inp num" id="lF" placeholder="F" aria-label="Fat"><button class="btn" data-a="addLib">Add to library</button></div></div>
+  </section>`;
+
+  return `<div class="whead2"><div><span class="tk">Food</span><h1 class="th1 big">${isToday ? 'Today' : DOW[parseKey(k).getDay()]}, ${longDate(k)}</h1></div>${dateNav('hNav', isToday ? 'Today' : 'Go to today')}</div>
+  <div class="tday fday">
+    <div class="tcol">${calLeft}${protein}${water}</div>
+    <div class="tcol">${quick}${mealCards}</div>
+    <div class="tcol">${streaks}${weightCard()}</div>
+  </div>
+  ${trend}${library}`;
+};
+
+VIEWS.workout = () => {
+  const k = ui.hDate, isToday = k === todayKey();
+  return `<div class="whead2"><div><span class="tk">Workout</span><h1 class="th1 big">${isToday ? 'Today' : DOW[parseKey(k).getDay()]}, ${longDate(k)}</h1></div>${dateNav('hNav', isToday ? 'Today' : 'Go to today')}</div>
+  <div class="wkpage">${workoutsSection(k)}</div>`;
+};
+
+Object.assign(A, {
+  fMeal: (el) => { ui.fMeal = el.dataset.m; render(); const f = $('#fq'); if (f) f.focus(); },
+  fRange: (el) => { ui.fRange = +el.dataset.n; render(); },
+  fQuick: () => {
+    const box = $('#fq'); if (!box) return;
+    const { srv, name } = parseQuick(box.value);
+    if (!name) { box.focus(); return; }
+    const meal = ui.fMeal || (ui.hDate === todayKey() ? mealNow() : 'Lunch');
+    const lib = libFind(name);
+    if (lib) { DB.foods.push(foodEntry(ui.hDate, meal, lib, srv || 1)); save(); render(); toast(`Added ${lib.name} to ${meal}`); const f = $('#fq'); if (f) f.focus(); return; }
+    const v = { cal: num($('#fCal').value), p: num($('#fP').value), c: num($('#fC').value), fib: num($('#fFib').value), f: num($('#fF').value) };
+    if (!v.cal) { const m = $('#fqMan'); if (m) m.hidden = false; $('#fCal').focus(); toast('New food: add its calories and macros per serving'); return; }
+    const nm = name.replace(/^\w/, (c) => c.toUpperCase());
+    const item = { id: uid(), name: nm, serving: ($('#fSrvTxt').value || '').trim() || '1 serving', ...v, note: '' };
+    DB.foodLibrary.push(item);
+    DB.foods.push(foodEntry(ui.hDate, meal, item, srv || 1));
+    save(); render(); toast(`Added ${nm} · saved to your library`); const f = $('#fq'); if (f) f.focus();
+  },
+  fChip: (el) => {
+    const n = el.dataset.n, meal = ui.fMeal || (ui.hDate === todayKey() ? mealNow() : 'Lunch');
+    let lib = DB.foodLibrary.find((f) => f.name === n);
+    if (!lib) { const e = (foodStats()[n.toLowerCase()] || {}).entry; if (!e) return; DB.foods.push({ ...e, id: uid(), date: ui.hDate, meal }); }
+    else DB.foods.push(foodEntry(ui.hDate, meal, lib, 1));
+    save(); render(); toast(`Added ${n} to ${meal}`);
+  },
+  fCopyY: (el) => {
+    const m = el.dataset.m, y = DB.foods.filter((x) => x.date === addDays(ui.hDate, -1) && x.meal === m);
+    y.forEach((x) => DB.foods.push({ ...x, id: uid(), date: ui.hDate }));
+    save(); render(); toast(`Copied yesterday’s ${m.toLowerCase()} · ${y.length} item${y.length === 1 ? '' : 's'}`);
+  },
+  fSaveMeal: (el) => {
+    const m = el.dataset.m, items = DB.foods.filter((x) => x.date === ui.hDate && x.meal === m);
+    if (!items.length) return;
+    const name = items.length === 1 ? items[0].name : items.slice(0, 2).map((x) => x.name).join(' + ') + (items.length > 2 ? ` +${items.length - 2}` : '');
+    DB.meals = DB.meals || [];
+    DB.meals.push({ id: uid(), name, meal: m, items: items.map(({ name, qty, cal, p, c, fib, f, note }) => ({ name, qty, cal, p, c, fib, f, note })) });
+    save(); render(); toast(`Saved “${name}”. It’s one tap under Saved meals.`);
+  },
+  fUseMeal: (el) => {
+    const sm = (DB.meals || []).find((x) => x.id === el.dataset.id); if (!sm) return;
+    const meal = ui.fMeal || (ui.hDate === todayKey() ? mealNow() : sm.meal);
+    sm.items.forEach((x) => DB.foods.push({ ...x, id: uid(), date: ui.hDate, meal }));
+    save(); render(); toast(`Added ${sm.name} to ${meal}`);
+  },
+  fDelMeal: (el) => { DB.meals = (DB.meals || []).filter((x) => x.id !== el.dataset.id); save(); render(); },
+  fBurnEst: () => { DB.burns[ui.hDate] = estBurn(ui.hDate); save(); render(); toast('Burned set to the estimate'); },
+  water: (el) => {
+    DB.water = DB.water || {};
+    const cur = DB.water[ui.hDate] || 0, n = +el.dataset.n, v = n === cur ? n - 1 : n;
+    if (v > 0) DB.water[ui.hDate] = v; else delete DB.water[ui.hDate];
+    save(); render();
+  },
+  wLog: () => {
+    const v = num(($('#wKg') || {}).value); if (!(v > 20 && v < 400)) { const f = $('#wKg'); if (f) f.focus(); return; }
+    DB.weights = DB.weights || {}; DB.weights[ui.hDate] = r1(v);
+    const ks = Object.keys(DB.weights).sort(), last = ks[ks.length - 1], wk = ks.filter((k) => k <= last && k > addDays(last, -7));
+    DB.settings.bodyKg = r1(wk.reduce((a, k) => a + num(DB.weights[k]), 0) / wk.length); // calorie maths uses the 7-day average
+    save(); render(); toast(`Weight ${r1(v)} kg logged`);
+  },
+  wDel: () => { if (DB.weights) delete DB.weights[ui.hDate]; save(); render(); },
+  libFav: (el) => { const f = DB.foodLibrary.find((x) => x.id === el.dataset.id); if (f) { f.fav = !f.fav; save(); render(); } },
+  libChecked: (el) => { const f = DB.foodLibrary.find((x) => x.id === el.dataset.id); if (f) { f.note = ''; save(); render(); toast(`${f.name} marked checked`); } }
+});
+Object.assign(C, {
+  libSet: (el) => { const f = DB.foodLibrary.find((x) => x.id === el.dataset.id); if (!f) return; const k = el.dataset.f; f[k] = k === 'serving' ? el.value.trim() || '1 serving' : num(el.value); save(); }
+});
+Object.assign(I, {
+  fq: (el) => {
+    const pv = $('#fqPrev'), man = $('#fqMan'); if (!pv) return;
+    const { srv, name } = parseQuick(el.value);
+    if (!name) { pv.innerHTML = ''; if (man) man.hidden = true; return; }
+    const lib = libFind(name);
+    if (lib) { pv.innerHTML = `${ic('check', 13, 2.6)} <b>${esc(lib.name)}</b> × ${srv} <span class="faint">(${esc(qtyText(srv, lib.serving))})</span> · ${kcal(lib.cal * srv)} cal · ${r1(lib.p * srv)} g protein`; if (man) man.hidden = true; }
+    else { pv.innerHTML = `<b>${esc(name)}</b> is new. Add its numbers below and it’s saved for next time.`; if (man) man.hidden = false; }
+  },
+  libQ: (el) => { const q = el.value.trim().toLowerCase(); document.querySelectorAll('.flib tr[data-n]').forEach((r) => { r.hidden = !!q && !r.dataset.n.includes(q); }); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'fq') { e.preventDefault(); A.fQuick(); } });
+
+// ===================== MONEY (v40) =====================
+// Tabs: Overview (safe to spend, budgets, next 30 days, calendar, goals, owed, tags, charts) · Transactions ·
+// Bills (subscriptions check, recurring, card payments, loan) · Income · Trades. A search box looks across all time.
+// New data: budgets { category: amount a month }, goals [{ id, name, target, saved }], owed [{ id, who, item, amount, date, paid }],
+// expense.tags ['trip', …].
+const MTABS = [['over', 'Overview'], ['tx', 'Transactions'], ['bills', 'Bills'], ['income', 'Income'], ['trades', 'Trades']];
+const mTab = () => (MTABS.some((t) => t[0] === ui.mTab) ? ui.mTab : 'over');
+const tagsOf = (e) => (Array.isArray(e.tags) ? e.tags : []);
+const parseTags = (s) => [...new Set(String(s || '').split(/[,#]/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+
+// Category guess for a new purchase: what you filed the same item under before, then the first word, then common names.
+const CAT_HINTS = [
+  [/uber|lyft|gas|shell|chevron|exxon|bp\b|parking|toll|metro|train|bus\b|subway fare/i, /transport|gas/i],
+  [/netflix|spotify|icloud|hulu|disney|youtube|prime|chatgpt|claude|apple music|subscription|patreon/i, /subscri/i],
+  [/grocer|walmart|costco|trader joe|whole foods|aldi|kroger|safeway|publix|h-?e-?b|patel|instacart/i, /grocer/i],
+  [/chipotle|starbucks|coffee|cafe|lunch|dinner|breakfast|pizza|burger|wendy|mcdonald|taco|sushi|restaurant|doordash|uber ?eats|grubhub|chick-?fil|panera|subway\b|dunkin/i, /food|dining/i],
+  [/amazon|target|best buy|ikea|clothes|shoes|nike|zara|uniqlo|h&m/i, /shop/i],
+  [/gym|protein|supplement|pharmacy|cvs|walgreens|doctor|dentist|yoga/i, /health|fitness/i],
+  [/rent|electric|water bill|internet|wifi|phone bill|insurance|utility|comcast|verizon|t-?mobile|at&t/i, /bill/i],
+  [/movie|cinema|steam|playstation|ps5|xbox|nintendo|game|concert|ticket|bowling/i, /entertain/i]
+];
+function guessCat(item) {
+  const s = String(item || '').trim().toLowerCase(); if (!s) return null;
+  const vote = (list) => { const m = {}; list.forEach((e) => { if (DB.categories.includes(e.category)) m[e.category] = (m[e.category] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]; };
+  const same = vote(DB.expenses.filter((e) => !isLoan(e) && String(e.item).trim().toLowerCase() === s)); if (same) return same[0];
+  const w = s.split(/\s+/)[0];
+  if (w.length >= 3) { const first = vote(DB.expenses.filter((e) => !isLoan(e) && String(e.item).trim().toLowerCase().split(/\s+/)[0] === w)); if (first) return first[0]; }
+  for (const [re, cat] of CAT_HINTS) if (re.test(s)) { const c = DB.categories.find((x) => cat.test(x)); if (c) return c; }
+  return null;
+}
+
+// Everything due in the next `days`: recurring charges, card due dates, loan payments and paydays.
+function upcoming(days = 30) {
+  const tk = todayKey(), end = addDays(tk, days), out = [];
+  (DB.recurring || []).filter((r) => r.on && r.next && num(r.amount) > 0).forEach((r) => {
+    let n = r.next < tk ? tk : r.next, g = 0;
+    while (n <= end && g++ < 60) { out.push({ date: n, kind: 'Recurring', name: r.item, amount: -num(r.amount), sub: `${REC_FREQ[r.freq] || ''} · ${r.card || 'Cash / other'}` }); n = recNext(n, r); }
+  });
+  const D = DB.cardDues || {};
+  DB.cards.forEach((c) => { const d = D[c] || {}; if (!(d.day >= 1 && d.day <= 31)) return; let due = cardNextDue(+d.day, tk); if (d.paidFor === due) due = cardNextDue(+d.day, addDays(due, 1)); if (due <= end) out.push({ date: due, kind: 'Card due', name: c, amount: null, sub: 'statement payment' }); });
+  DB.expenses.filter((e) => isLoan(e) && e.date > tk && e.date <= end).forEach((e) => out.push({ date: e.date, kind: 'Loan', name: e.item, amount: -e.amount, sub: 'loan payment' }));
+  const P = DB.pay || {};
+  if (P.on && P.next && num(P.amount) > 0) { let n = P.next, g = 0; while (n <= end && g++ < 40) { if (n >= tk) out.push({ date: n, kind: 'Payday', name: 'Paycheck', amount: num(P.amount), sub: PAY_FREQ[P.freq] || '' }); n = nextPayday(n, P.freq || 'biweekly'); } }
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+function upcomingList(list, max) {
+  if (!list.length) return '<div class="tsub">Nothing due. Recurring charges, card due days, loan payments and paydays show up here.</div>';
+  const tk = todayKey();
+  return `<div class="mup">${list.slice(0, max || list.length).map((x) => { const dd = dayDiff(tk, x.date);
+    return `<div class="mupr"><span class="mupd"><b>${+x.date.slice(8)}</b><small>${MON[+x.date.slice(5, 7) - 1].slice(0, 3)}</small></span><span class="mupn"><b>${esc(x.name)}</b><small>${esc(x.kind)} · ${dd === 0 ? 'today' : dd === 1 ? 'tomorrow' : 'in ' + dd + ' days'}</small></span><span class="mono ${x.amount > 0 ? 'pos' : ''}">${x.amount == null ? '<span class="faint">due</span>' : (x.amount > 0 ? '+' : '') + money(x.amount)}</span></div>`; }).join('')}${max && list.length > max ? `<button class="btn ghost sm" data-a="mTab" data-t="bills">+ ${list.length - max} more in Bills</button>` : ''}</div>`;
+}
+
+// Safe to spend today: what the budgets leave after this month's spending and the bills still to come, spread over the days left.
+function safeToSpend() {
+  const tk = todayKey(), mk = monthKey(tk), B = DB.budgets || {};
+  const budget = Object.entries(B).filter(([c]) => DB.categories.includes(c)).reduce((a, [, v]) => a + num(v), 0);
+  if (!budget) return null;
+  const month = expensesIn(mk + '-01', mk + '-31');
+  const before = sumAmt(month.filter((e) => e.date < tk)), todaySpent = sumAmt(month.filter((e) => e.date === tk));
+  const bills = upcoming(daysIn(mk) - +tk.slice(8)).filter((x) => x.kind === 'Recurring' && x.date > tk && monthKey(x.date) === mk).reduce((a, x) => a - x.amount, 0);
+  const daysLeft = daysIn(mk) - +tk.slice(8) + 1;
+  const allowance = Math.max(0, (budget - before - bills) / daysLeft);
+  return { budget, spent: before + todaySpent, todaySpent, bills, daysLeft, allowance, left: allowance - todaySpent };
+}
+
+function savingsRates(mk) {
+  return Array.from({ length: 6 }, (_, i) => { const m = addMonths(mk, i - 5), e = sumAmt(incomeIn(m + '-01', m + '-31')), s = sumAmt(expensesIn(m + '-01', m + '-31')); return { m, e, s, rate: e > 0 ? Math.round(((e - s) / e) * 100) : null }; });
+}
+
+function spendCalendar(mk, month) {
+  const n = daysIn(mk), first = (parseKey(mk + '-01').getDay() + 6) % 7, tk = todayKey();
+  const per = Array.from({ length: n }, (_, i) => month.filter((e) => +e.date.slice(8) === i + 1));
+  const max = Math.max(1, ...per.map(sumAmt));
+  const cells = Array.from({ length: first }, () => '<span class="mcx"></span>').concat(per.map((list, i) => {
+    const k = `${mk}-${pad(i + 1)}`, v = sumAmt(list), a = v ? 0.16 + 0.84 * Math.sqrt(v / max) : 0;
+    return `<button class="mcd ${k === tk ? 'td' : ''} ${v ? '' : 'z'} ${k > tk ? 'fut' : ''}" style="--a:${a.toFixed(2)}"${list.length ? ` data-a="sFilt" data-k="day" data-v="${k}"` : ''}${tip(longDay(k), [['Spent', `<b>${money(v)}</b>`], ['Purchases', list.length]], [['Purchases', itemRows(list)]], list.length ? 'Click to see these purchases' : '')}><span>${i + 1}</span></button>`;
+  }));
+  return `<div class="mcal"><div class="mcw">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span>${d}</span>`).join('')}</div><div class="mcg">${cells.join('')}</div>
+    <div class="legend"><span>Less</span>${[0.16, 0.4, 0.65, 1].map((a) => `<i class="mck" style="--a:${a}"></i>`).join('')}<span>More</span></div></div>`;
+}
+
+function budgetsCard(mk, month) {
+  const B = DB.budgets || {}, tk = todayKey(), isNow = monthKey(tk) === mk;
+  const frac = isNow ? +tk.slice(8) / daysIn(mk) : 1;
+  const rows = DB.categories.map((c) => {
+    const spent = sumAmt(month.filter((e) => e.category === c)), b = num(B[c]), p = b ? spent / b : 0;
+    const cls = !b ? '' : p > 1 ? 'b-over' : p >= 0.8 ? 'b-warn' : '';
+    const pace = b && isNow ? spent / frac : 0;
+    return `<div class="mbud ${cls}"${b ? tip(esc(c), [['Spent', `<b>${money(spent)}</b>`], ['Budget', money(b)], [p > 1 ? 'Over by' : 'Left', money(Math.abs(b - spent))], ...(isNow ? [['On pace for', money(pace)]] : [])]) : ''}>
+      <span class="mbn">${esc(c)}</span>
+      <div class="mbt">${b ? `<i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i>${isNow ? `<em style="left:${(frac * 100).toFixed(1)}%" title="Today"></em>` : ''}` : ''}</div>
+      <span class="mono mbv">${money(spent)}${b ? `<span class="faint"> / </span>` : ''}</span>
+      <input class="inp num mbi" value="${b || ''}" placeholder="budget" data-c="budget" data-cat="${esc(c)}" aria-label="${esc(c)} monthly budget">
+      <span class="mbs">${!b ? '' : p > 1 ? `${ic('alert', 12, 2.4)} over` : p >= 0.8 ? `${ic('alert', 12, 2.4)} ${Math.round(p * 100)}%` : Math.round(p * 100) + '%'}</span></div>`;
+  }).join('');
+  const tb = Object.entries(B).filter(([c]) => DB.categories.includes(c)).reduce((a, [, v]) => a + num(v), 0);
+  return `<section class="tcard span2"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Budgets</h2><span class="tsub">${tb ? `${money(tb)} a month · the line marks today` : 'type a monthly amount for any category · it warns you at 80%'}</span></div><div class="mbuds">${rows}</div></section>`;
+}
+
+function goalsCard() {
+  const G = DB.goals || [];
+  return `<section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Savings goals</h2><span class="tsub">${G.length ? money(G.reduce((a, g) => a + num(g.saved), 0)) + ' saved' : ''}</span></div>
+    ${G.map((g) => { const p = Math.min(1, num(g.saved) / Math.max(1, num(g.target)));
+      return `<div class="mgoal"><div class="row-flex" style="justify-content:space-between"><b>${esc(g.name)}</b><span class="mono small">${money(num(g.saved))} <span class="faint">of ${money(num(g.target))}</span></span></div>
+        <div class="tbar"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
+        <div class="row-flex" style="flex-wrap:nowrap;gap:6px"><span class="tsub" style="flex:1">${p >= 1 ? 'Reached 🎉' : money(num(g.target) - num(g.saved)) + ' to go · ' + Math.round(p * 100) + '%'}</span>
+          <input class="inp num" id="gAdd-${g.id}" placeholder="+ 0.00" style="width:84px" aria-label="Add to ${esc(g.name)}"><button class="btn sm" data-a="goalAdd" data-id="${g.id}">Add</button><button class="icon-btn" data-a="goalDel" data-id="${g.id}" aria-label="Delete goal ${esc(g.name)}">${ic('x', 12)}</button></div></div>`; }).join('') || '<div class="tsub">Saving for something? Add it and put money toward it as you go.</div>'}
+    <div class="row-flex mform"><input class="inp" id="gName" placeholder="PS5 fund, trip…" style="flex:1;min-width:110px" aria-label="Goal name"><input class="inp num" id="gTarget" placeholder="Target" style="width:84px" aria-label="Target amount"><button class="btn sm" data-a="goalNew">Add goal</button></div></section>`;
+}
+
+function owedCard() {
+  const O = DB.owed || [], open = O.filter((o) => !o.paid), back = O.filter((o) => o.paid).sort((a, b) => (a.paid < b.paid ? 1 : -1)).slice(0, 3);
+  const tk = todayKey();
+  return `<section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Owed to me</h2><span class="tsub">${open.length ? money(open.reduce((a, o) => a + num(o.amount), 0)) + ' out' : ''}</span></div>
+    ${open.map((o) => `<div class="mowe"><span><b>${esc(o.who)}</b><small>${esc(o.item || '')}${o.item ? ' · ' : ''}${shortDay(o.date)} · ${dayDiff(o.date, tk)} days ago</small></span><span class="mono">${money(num(o.amount))}</span><button class="btn sm" data-a="owedPaid" data-id="${o.id}">Paid back</button><button class="icon-btn" data-a="owedDel" data-id="${o.id}" aria-label="Delete">${ic('x', 12)}</button></div>`).join('') || '<div class="tsub">Nobody owes you anything right now.</div>'}
+    ${back.length ? `<div class="tsub">Paid back: ${back.map((o) => `${esc(o.who)} ${money(num(o.amount))}`).join(' · ')}</div>` : ''}
+    <div class="row-flex mform"><input class="inp" id="oWho" placeholder="Who" style="width:92px" aria-label="Who owes you"><input class="inp" id="oItem" placeholder="For what" style="flex:1;min-width:80px" aria-label="What for"><input class="inp num" id="oAmt" placeholder="0.00" style="width:76px" aria-label="Amount"><button class="btn sm" data-a="owedAdd">Add</button></div></section>`;
+}
+
+function tagsCard(mk, month) {
+  const all = DB.expenses.filter((e) => tagsOf(e).length), names = [...new Set(all.flatMap(tagsOf))];
+  const rows = names.map((t) => { const l = all.filter((e) => tagsOf(e).includes(t)); return { t, total: sumAmt(l), n: l.length, m: sumAmt(month.filter((e) => tagsOf(e).includes(t))) }; }).sort((a, b) => b.total - a.total);
+  return `<section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Tags</h2><span class="tsub">across categories · all time</span></div>
+    ${rows.length ? `<div class="mtags">${rows.map((r) => `<button class="mtag hit${filt('tag', r.t) ? ' sel' : ''}" data-a="sFilt" data-k="tag" data-v="${esc(r.t)}"${tip('#' + esc(r.t), [['All time', `<b>${money(r.total)}</b>`], ['This month', money(r.m)], ['Purchases', r.n]], [], 'Click to see them')}><span>#${esc(r.t)}</span><b class="mono">${money(r.total)}</b></button>`).join('')}</div>` : '<div class="tsub">Add tags like “trip” or “gift” when you log a purchase (Transactions tab) to see totals that cut across categories.</div>'}</section>`;
+}
+
+function subsCheck() {
+  const R = DB.recurring || [], on = R.filter((r) => r.on);
+  if (!R.length) return '';
+  const rows = R.map((r) => {
+    const charges = DB.expenses.filter((e) => e.recId === r.id).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const lastTwo = charges.slice(-2), changed = lastTwo.length === 2 && Math.abs(lastTwo[0].amount - lastTwo[1].amount) > 0.004 ? lastTwo : null;
+    const pending = charges.length && Math.abs(charges[charges.length - 1].amount - num(r.amount)) > 0.004 ? charges[charges.length - 1] : null;
+    const flag = changed ? `${changed[1].amount > changed[0].amount ? '▲' : '▼'} ${money(changed[0].amount)} → ${money(changed[1].amount)} on ${shortDay(changed[1].date)}`
+      : pending ? `next charge ${num(r.amount) > pending.amount ? 'up' : 'down'} from ${money(pending.amount)}` : '';
+    return `<tr${r.on ? '' : ' class="off"'}><td><b>${esc(r.item)}</b>${r.on ? '' : ' <span class="faint small">stopped</span>'}</td><td class="small">${esc(REC_FREQ[r.freq] || '')}</td>
+      <td><input class="inp num cell" value="${num(r.amount)}" data-c="recAmt" data-id="${r.id}" aria-label="${esc(r.item)} amount" style="width:84px"></td>
+      <td class="mono r">${money(perMonth(r))}</td><td class="mono r">${money(perMonth(r) * 12)}</td>
+      <td class="small">${charges.length ? shortDay(charges[charges.length - 1].date) : '<span class="faint">not yet</span>'}</td>
+      <td class="small ${flag ? 'mflag' : 'faint'}">${flag || 'same price'}</td></tr>`;
+  }).join('');
+  const m = on.reduce((a, r) => a + perMonth(r), 0);
+  return `<section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Subscriptions check</h2><span class="tsub">${money(m)} a month · <b>${money(m * 12)} a year</b> for ${on.length} active</span></div>
+    <div class="sheet"><table><colgroup><col style="width:170px"><col style="width:118px"><col style="width:100px"><col style="width:96px"><col style="width:100px"><col style="width:100px"><col></colgroup>
+    <tr><th>Charge</th><th>Repeats</th><th>Amount</th><th class="r">Per month</th><th class="r">Per year</th><th>Last charged</th><th>Price</th></tr>${rows}</table></div>
+    <div class="tsub">Change an amount when a price changes; the next charges use it and the change is flagged here.</div></section>`;
+}
+
+function txTable(list, opts = {}) {
+  const tk = todayKey(), total = sumAmt(list);
+  const rows = list.map((e, i) => `<tr${tip(esc(e.item), [['Amount', `<b>${money(e.amount)}</b>`], ['Date', longDay(e.date) + (e.date.slice(0, 4) !== tk.slice(0, 4) ? ', ' + e.date.slice(0, 4) : '')], ['Category', esc(e.category)], ['Card', esc(cardOf(e))], ...(tagsOf(e).length ? [['Tags', tagsOf(e).map((t) => '#' + esc(t)).join(' ')]] : [])])}>
+    <td class="g">${i + 1}</td><td class="mono">${opts.year ? `${MON[+e.date.slice(5, 7) - 1].slice(0, 3)} ${+e.date.slice(8)}, ${e.date.slice(2, 4)}` : shortDay(e.date)}</td>
+    <td>${esc(e.item)}${e.recId ? ' <span class="faint small" title="Logged by a recurring charge">↻</span>' : ''}${tagsOf(e).map((t) => ` <button class="ttag" data-a="sFilt" data-k="tag" data-v="${esc(t)}">#${esc(t)}</button>`).join('')}</td>
+    <td><select class="sel cellsel" data-c="expCat" data-id="${e.id}" aria-label="Category for ${esc(e.item)}">${[...new Set([...DB.categories, e.category])].map((c) => `<option ${c === e.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
+    <td class="small">${e.card ? esc(e.card) : '<span class="faint">—</span>'}</td><td class="mono r">${money(e.amount)}</td>
+    <td class="c"><button class="icon-btn" data-a="delExp" data-id="${e.id}" aria-label="Remove ${esc(e.item)}">${ic('x', 13)}</button></td></tr>`).join('');
+  return `<div class="sheet"><table><colgroup><col style="width:40px"><col style="width:${opts.year ? 104 : 84}px"><col><col style="width:170px"><col style="width:150px"><col style="width:112px"><col style="width:48px"></colgroup>
+    <tr><th class="g">#</th><th>Date</th><th>Item</th><th>Category</th><th>Card</th><th class="r">Amount</th><th></th></tr>
+    ${rows || `<tr><td class="g">1</td><td colspan="6" class="faint">${opts.empty || 'No spending logged this month.'}</td></tr>`}
+    ${rows ? `<tr class="total"><td></td><td colspan="4">Total · ${list.length} purchase${list.length === 1 ? '' : 's'}</td><td class="mono r">${money(total)}</td><td></td></tr>` : ''}
+  </table>${opts.add ? `<div class="addbar"><label class="fld">Date<input class="inp" type="date" id="eDate" value="${tk}"></label><label class="fld" style="flex:1;min-width:160px">Item<input class="inp" id="eItem" placeholder="Lunch, gas, Netflix…" data-i="eItem" autocomplete="off"></label><label class="fld">Category <span class="faint" id="eGuess"></span><select class="sel" id="eCat">${DB.categories.map((c) => `<option>${esc(c)}</option>`).join('')}</select></label><label class="fld">Card<select class="sel" id="eCard">${DB.cards.map((c) => `<option ${c === ui.lastCard ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="" ${ui.lastCard === '' ? 'selected' : ''}>Cash / other</option></select></label><label class="fld">Amount<input class="inp num" id="eAmt" placeholder="0.00"></label><label class="fld">Tags<input class="inp" id="eTags" placeholder="trip, gift" style="width:120px"></label><button class="btn primary" data-a="addExp">Add</button></div>` : ''}</div>`;
+}
+const editListsBox = () => `<div class="dash2">
+    <details class="box"><summary>Edit cards</summary><div class="inner"><div class="chips">${DB.cards.map((c, i) => `<span class="chip" style="display:inline-flex;align-items:center;gap:4px;cursor:default">${esc(c)}<button class="icon-btn" style="width:20px;height:20px;border:none;background:none" data-a="delCard" data-i="${i}" aria-label="Remove ${esc(c)}">${ic('x', 12, 2.2)}</button></span>`).join('')}</div><input class="inp" placeholder="+ Add card" data-c="addCard" aria-label="Add card"></div></details>
+    <details class="box"><summary>Edit categories</summary><div class="inner"><div class="chips">${DB.categories.map((c, i) => `<span class="chip" style="display:inline-flex;align-items:center;gap:4px;cursor:default">${esc(c)}<button class="icon-btn" style="width:20px;height:20px;border:none;background:none" data-a="delCat" data-i="${i}" aria-label="Remove ${esc(c)}">${ic('x', 12, 2.2)}</button></span>`).join('')}</div><input class="inp" placeholder="+ Add category" data-c="addCat" aria-label="Add category"></div></details>
+  </div>`;
+
+function searchResults(q) {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = (e) => [e.item, e.category, cardOf(e), e.date, MON[+e.date.slice(5, 7) - 1], String(e.amount), ...tagsOf(e).map((t) => '#' + t)].join(' ').toLowerCase();
+  const hits = DB.expenses.filter((e) => terms.every((t) => hay(e).includes(t))).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const inc = (DB.income || []).filter((e) => terms.every((t) => [e.item, e.source, e.date, String(e.amount)].join(' ').toLowerCase().includes(t)));
+  return `<div class="row-flex" style="margin:4px 0 10px;justify-content:space-between"><h2 class="th2">${hits.length} purchase${hits.length === 1 ? '' : 's'} matching “${esc(q)}” · ${money(sumAmt(hits))}</h2><button class="btn ghost sm" data-a="mQClear">Clear search</button></div>
+    ${txTable(hits.slice(0, 300), { year: true, empty: 'No purchases match. Try an item, category, card, #tag or amount.' })}
+    ${inc.length ? `<h2 class="th2" style="margin:18px 0 10px">Income matching · ${signed(sumAmt(inc))}</h2><div class="sheet"><table><tr><th>Date</th><th>What</th><th>Source</th><th class="r">Amount</th></tr>${inc.map((e) => `<tr><td class="mono">${e.date}</td><td>${esc(e.item || '')}</td><td class="small">${esc(e.source)}</td><td class="mono r">${signed(e.amount)}</td></tr>`).join('')}</table></div>` : ''}`;
+}
+
+function overviewTab(mk, month) {
+  const tk = todayKey(), isNow = monthKey(tk) === mk, total = sumAmt(month);
+  const ws = weekStart(tk), week = expensesIn(ws, addDays(ws, 6)), pm = addMonths(mk, -1), prev = expensesIn(pm + '-01', pm + '-31');
+  const S2 = isNow ? safeToSpend() : null;
+  const hero = `<div class="tcard mhero">
+    <span class="tk">${isNow ? 'Safe to spend today' : monthLabel(mk)}</span>
+    ${isNow && S2 ? `<div class="tbig">${money(Math.max(0, S2.left))}</div>
+      <div class="tsub">${S2.left < 0 ? `Over today’s share by ${money(-S2.left)}.` : `Daily share ${money(S2.allowance)} · spent today ${money(S2.todaySpent)}`}</div>
+      <div class="fmath"><span>Budget</span><b>${money(S2.budget)}</b><span>− spent</span><b>${money(S2.spent - S2.todaySpent)}</b><span>− bills still due</span><b>${money(S2.bills)}</b><span>÷ days left</span><b>${S2.daysLeft}</b></div>`
+    : isNow ? `<div class="tbig tsm">Set a budget</div><div class="tsub">Give your categories monthly budgets below and this shows what you can spend today, after the bills still to come.</div>`
+    : `<div class="tbig tsm">${money(total)}</div><div class="tsub">spent in ${monthLabel(mk)}</div>`}
+  </div>`;
+  const tb = Object.entries(DB.budgets || {}).filter(([c]) => DB.categories.includes(c)).reduce((a, [, v]) => a + num(v), 0);
+  const dayN = isNow ? +tk.slice(8) : daysIn(mk), prevSame = sumAmt(expensesIn(pm + '-01', pm + '-' + pad(Math.min(dayN, daysIn(pm)))));
+  const spentCard = `<div class="tcard"><span class="tk">Spent in ${MON[+mk.slice(5) - 1]}</span><div class="tbig tsm">${money(total)}</div>
+    ${tb ? `<div class="tbar ${total > tb ? 'over' : ''}"><i style="width:${Math.min(100, pct(total, tb))}%"></i></div><div class="tsub">${pct(total, tb)}% of ${money(tb)} budget${isNow ? ` · on pace for ${money((total / dayN) * daysIn(mk))}` : ''}</div>` : ''}
+    <div class="tsub">${prevSame ? `${chg(total, prevSame)} vs ${MON[+pm.slice(5) - 1].slice(0, 3)} 1–${Math.min(dayN, daysIn(pm))} (${money(prevSame)})` : 'Nothing last month to compare'} · this week ${money(sumAmt(week))}</div></div>`;
+  const rates = savingsRates(mk), cur = rates[5];
+  const rmax = Math.max(100, ...rates.map((r) => Math.abs(r.rate || 0)));
+  const rateCard = `<div class="tcard"><div class="row-flex" style="justify-content:space-between"><span class="tk">Savings rate</span><span class="tsub">earned − spent, ÷ earned</span></div>
+    <div class="row-flex" style="align-items:baseline;gap:10px"><span class="tbig tsm">${cur.rate == null ? '—' : cur.rate + '%'}</span><span class="tsub">${cur.e ? `${money(cur.e - cur.s)} kept of ${money(cur.e)}` : 'no income logged this month'}</span></div>
+    <div class="mrates">${rates.map((r) => `<div class="hit"${tip(monthLabel(r.m), [['Savings rate', `<b>${r.rate == null ? '—' : r.rate + '%'}</b>`], ['Earned', money(r.e)], ['Spent', money(r.s)], ['Kept', signed(r.e - r.s)]])}><span class="mrb"><i class="${r.rate != null && r.rate < 0 ? 'neg' : ''}" style="height:${r.rate == null ? 0 : Math.max(3, (Math.abs(r.rate) / rmax) * 100)}%"></i></span><small>${MON[+r.m.slice(5) - 1].slice(0, 3)}</small></div>`).join('')}</div></div>`;
+  const up = upcoming(30);
+  const biggest = [...month].sort((a, b) => b.amount - a.amount).slice(0, 5);
+  return `<div class="mgrid">
+    ${hero}${spentCard}${rateCard}
+    ${budgetsCard(mk, month)}
+    <section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Next 30 days</h2><span class="tsub">${money(-up.filter((x) => x.amount < 0).reduce((a, x) => a + x.amount, 0))} going out</span></div>${upcomingList(up, 6)}</section>
+    <section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Spending calendar</h2><span class="tsub">click a day</span></div>${spendCalendar(mk, month)}</section>
+    ${goalsCard()}${owedCard()}
+    <section class="tcard span2"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Spending per day</h2><span class="tsub">hover for details · click a bar to see that day</span></div>${spendDailyChart(mk, month)}</section>
+    <section class="tcard"><h2 class="th2">By category</h2>${hbars('cat', month, week, prev, total)}</section>
+    <section class="tcard"><h2 class="th2">Running total</h2>${spendPaceChart(mk)}</section>
+    <section class="tcard"><h2 class="th2">Last 6 months</h2>${spendMonthsChart(mk)}</section>
+    <section class="tcard"><h2 class="th2">By card</h2>${hbars('card', month, week, prev, total)}</section>
+    ${tagsCard(mk, month)}
+    <section class="tcard span2"><h2 class="th2">Biggest purchases</h2>${biggest.length ? `<div class="mbig">${biggest.map((e, i) => `<div class="hit"${tip(esc(e.item), [['Amount', `<b>${money(e.amount)}</b>`], ['Date', longDay(e.date)], ['Category', esc(e.category)], ['Card', esc(cardOf(e))], ['Share of month', pctTxt(e.amount, total)]])}><span class="faint mono">${i + 1}</span><span class="mbign">${esc(e.item)}<small>${esc(e.category)} · ${shortDay(e.date)}</small></span><b class="mono">${money(e.amount)}</b></div>`).join('')}</div>` : '<div class="tsub">No spending this month yet.</div>'}</section>
+  </div>`;
+}
+
+VIEWS.spending = () => {
+  const mk = ui.sMonth, tab = mTab();
+  const month = expensesIn(mk + '-01', mk + '-31').sort((a, b) => (a.date < b.date ? 1 : -1));
+  const q = (ui.mQ || '').trim();
+  let body;
+  if (q) body = searchResults(q);
+  else if (tab === 'tx') {
+    const F = ui.sFilter && (ui.sFilter.k === 'tag' || ui.sFilter.m === mk) ? ui.sFilter : null;
+    const base = F && F.k === 'tag' ? DB.expenses.filter((e) => !isLoan(e)).sort((a, b) => (a.date < b.date ? 1 : -1)) : month;
+    const shown = F ? base.filter((e) => (F.k === 'cat' ? e.category === F.v : F.k === 'card' ? cardOf(e) === F.v : F.k === 'tag' ? tagsOf(e).includes(F.v) : e.date === F.v)) : month;
+    const fLabel = F ? (F.k === 'day' ? longDay(F.v) : F.k === 'tag' ? '#' + F.v + ' · all time' : F.v) : '';
+    body = `${F ? `<div class="row-flex" style="margin-bottom:10px"><span class="fchip">${esc(fLabel)} · ${shown.length} purchase${shown.length === 1 ? '' : 's'} · ${money(sumAmt(shown))}<button class="icon-btn" data-a="sFiltClear" aria-label="Show all purchases">${ic('x', 12, 2.2)}</button></span></div>` : ''}
+      ${txTable(shown, { add: true, year: F && F.k === 'tag' })}${editListsBox()}`;
+  } else if (tab === 'bills') {
+    body = `<div class="mgrid"><div class="tcol span2">${subsCheck() || `<section class="tcard"><h2 class="th2">Subscriptions check</h2><div class="tsub">Add recurring charges below and this totals them per month and per year, and flags price changes.</div></section>`}</div>
+      <section class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Next 30 days</h2><span class="tsub">bills, card due days, paydays</span></div>${upcomingList(upcoming(30))}</section></div>
+      ${recurringPanel()}${cardDuesPanel()}${loanPanel()}`;
+  } else if (tab === 'income') body = incomeView();
+  else if (tab === 'trades') body = tradesSection(mk);
+  else body = overviewTab(mk, month);
+  return `<div class="whead2"><div><span class="tk">Money</span><h1 class="th1 big">${monthLabel(mk)}</h1></div>
+      <label class="fsearch msearch">${ic('search', 14)}<input class="inp" id="mQ" placeholder="Search all purchases" value="${esc(ui.mQ || '')}" data-i="mQ" autocomplete="off" aria-label="Search all purchases"></label>${dateNav('sNav', 'This month')}</div>
+    <div class="seg mtabs" role="tablist">${MTABS.map(([k, l]) => `<button role="tab" class="${!q && tab === k ? 'on' : ''}" data-a="mTab" data-t="${k}" aria-selected="${!q && tab === k}">${l}</button>`).join('')}</div>
+    <div class="mbody">${body}</div>`;
+};
+
+Object.assign(A, {
+  mTab: (el) => { ui.mTab = el.dataset.t; ui.mQ = ''; if (el.dataset.t !== 'tx') ui.sFilter = null; render(); $('#main').scrollTop = 0; },
+  mQClear: () => { ui.mQ = ''; render(); },
+  sFilt: (el) => { const f = { k: el.dataset.k, v: el.dataset.v, m: ui.sMonth }; ui.sFilter = ui.sFilter && ui.sFilter.k === f.k && ui.sFilter.v === f.v && ui.mTab === 'tx' ? null : f; ui.mTab = 'tx'; ui.mQ = ''; render(); $('#main').scrollTop = 0; },
+  addExp: () => {
+    const item = $('#eItem').value.trim(), amt = num($('#eAmt').value);
+    if (!item || !amt) { (item ? $('#eAmt') : $('#eItem')).focus(); return; }
+    ui.lastCard = $('#eCard').value;
+    const tags = parseTags(($('#eTags') || {}).value);
+    DB.expenses.push({ id: uid(), date: $('#eDate').value || todayKey(), item, category: $('#eCat').value, card: ui.lastCard, amount: amt, ...(tags.length ? { tags } : {}) });
+    save(); render(); toast('Added ' + money(amt)); const f = $('#eItem'); if (f) f.focus();
+  },
+  goalNew: () => { const n = $('#gName').value.trim(), t = num($('#gTarget').value); if (!n) { $('#gName').focus(); return; } if (!(t > 0)) { $('#gTarget').focus(); return; } DB.goals = DB.goals || []; DB.goals.push({ id: uid(), name: n, target: t, saved: 0 }); save(); render(); },
+  goalAdd: (el) => { const g = (DB.goals || []).find((x) => x.id === el.dataset.id), f = $('#gAdd-' + el.dataset.id); if (!g || !f) return; const v = num(f.value); if (!v) { f.focus(); return; } g.saved = Math.round((num(g.saved) + v) * 100) / 100; save(); render(); toast(`${money(v)} toward ${g.name}`); },
+  goalDel: (el) => { const g = (DB.goals || []).find((x) => x.id === el.dataset.id); if (g && confirm(`Delete the “${g.name}” goal?`)) { DB.goals = DB.goals.filter((x) => x !== g); save(); render(); } },
+  owedAdd: () => { const w = $('#oWho').value.trim(), a = num($('#oAmt').value); if (!w) { $('#oWho').focus(); return; } if (!(a > 0)) { $('#oAmt').focus(); return; } DB.owed = DB.owed || []; DB.owed.push({ id: uid(), who: w, item: $('#oItem').value.trim(), amount: a, date: todayKey(), paid: '' }); save(); render(); },
+  owedPaid: (el) => { const o = (DB.owed || []).find((x) => x.id === el.dataset.id); if (o) { o.paid = todayKey(); save(); render(); toast(`${o.who} paid back ${money(num(o.amount))}`); } },
+  owedDel: (el) => { DB.owed = (DB.owed || []).filter((x) => x.id !== el.dataset.id); save(); render(); }
+});
+Object.assign(C, {
+  budget: (el) => { DB.budgets = DB.budgets || {}; const v = num(el.value); if (v > 0) DB.budgets[el.dataset.cat] = v; else delete DB.budgets[el.dataset.cat]; save(); render(); },
+  recAmt: (el) => { const r = (DB.recurring || []).find((x) => x.id === el.dataset.id); const v = num(el.value); if (r && v > 0) { r.amount = v; save(); render(); toast(`${r.item}: next charges ${money(v)}`); } },
+  expCat: (el) => { const e = DB.expenses.find((x) => x.id === el.dataset.id); if (e) { e.category = el.value; save(); render(); } }
+});
+Object.assign(I, {
+  mQ: (el) => { ui.mQ = el.value; const pos = el.selectionStart; render(); const n = $('#mQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } },
+  eItem: (el) => { const g = guessCat(el.value), s = $('#eCat'), h = $('#eGuess'); if (g && s) { s.value = g; if (h) h.textContent = '· guessed'; } else if (h) h.textContent = ''; }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && ['eItem', 'eAmt', 'eTags'].includes(e.target.id)) { e.preventDefault(); A.addExp(); } });
 
 if (window.api && window.api.onQuickAdd) window.api.onQuickAdd(() => A.cmdOpen());
 if (window.api && window.api.onUpdateReady) window.api.onUpdateReady((r) => {
