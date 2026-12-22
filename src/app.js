@@ -55,6 +55,7 @@ const ICON = {
   check: '<path d="M5 12l5 5L20 7"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -281,10 +282,67 @@ function choiceWarnings(day) {
     if (!L || !L.distinct || !v) return;
     const k = L.id + '|' + v;
     if (seen[k]) w[b.id] = `Same as ${seen[k]}`;
-    else seen[k] = b.title;
+    else seen[k] = (b.start ? 'your ' + fmtTime(b.start) + ' ' : '') + (b.title || 'pick');
   });
   return w;
 }
+
+
+// ---------- Today: on-time score, focus timer, variety ----------
+// A block counts once it has ended (or was ticked early). It is on time if it was ticked by its end + 30 min.
+const ON_TIME_GRACE = 30;
+function onTimeScore(k, day) {
+  if (!day || !day.blocks || !day.blocks.length) return null;
+  const tk = todayKey(), t = nowMins(), at = day.doneAt || {};
+  let due = 0, onTime = 0, late = 0, missed = 0;
+  day.blocks.forEach((b, i) => {
+    const done = !!day.done[b.id];
+    const end = b.start ? blockEnd(day.blocks, i) : null;
+    const ended = k < tk || (k === tk && end != null && end <= t);
+    if (!ended && !done) return;
+    due++;
+    if (!done) { missed++; return; }
+    const when = at[b.id];
+    if (!when || end == null) { onTime++; return; }
+    const [wd, wt] = when.split(' ');
+    if (wd < k || (wd === k && mins(wt) <= end + ON_TIME_GRACE)) onTime++; else late++;
+  });
+  return { due, onTime, late, missed, score: due ? Math.round((onTime / due) * 100) : null };
+}
+function usedElsewhere(day, block) {
+  const L = listById(block.listId), out = {};
+  if (!L || !L.distinct) return out;
+  day.blocks.forEach((b) => { if (b.id !== block.id && b.kind === 'choice' && b.listId === block.listId && day.choices[b.id]) out[day.choices[b.id]] = b.title || 'another block'; });
+  return out;
+}
+const clockText = () => { const d = new Date(); const h = d.getHours(); return ((h + 11) % 12 + 1) + ':' + pad(d.getMinutes()); };
+const fmtClock = (ms) => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + pad(s % 60); };
+// The focus timer lives on this Mac only (not synced): { date, len, endsAt?, left?, rounds, blockId }.
+const Focus = {
+  get() { try { return JSON.parse(localStorage.getItem('wellness-focus')) || {}; } catch { return {}; } },
+  set(f) { try { localStorage.setItem('wellness-focus', JSON.stringify(f)); } catch {} }
+};
+function focusState(now) {
+  let f = Focus.get();
+  if (f.date !== todayKey()) f = { date: todayKey(), len: f.len || 25, rounds: 0 };
+  if (now && f.blockId !== now.b.id && !f.endsAt && f.left == null) { f.blockId = now.b.id; f.rounds = 0; }
+  if (!f.len) f.len = 25;
+  return f;
+}
+const focusLeftMs = (f) => (f.endsAt ? Math.max(0, f.endsAt - Date.now()) : f.left != null ? f.left : f.len * 60000);
+function focusTick() {
+  const c = document.getElementById('tClock'); if (c) c.textContent = clockText();
+  const f = Focus.get();
+  if (!f.endsAt) return;
+  const left = f.endsAt - Date.now();
+  const el = document.getElementById('tFocus'); if (el) el.textContent = fmtClock(Math.max(0, left));
+  if (left > 0) return;
+  f.endsAt = null; f.left = null; f.rounds = (f.rounds || 0) + 1; Focus.set(f);
+  toast(`Round ${f.rounds} done. Take 5.`);
+  try { new Notification('Focus round done', { body: `That’s ${f.rounds} today. Take a 5 minute break.`, silent: false }); } catch {}
+  if (ui.view === 'today') render();
+}
+setInterval(focusTick, 1000);
 
 // ---------- shell ----------
 const NAV = [['today', 'Today'], ['week', 'Week'], ['plans', 'Plans'], ['log', 'Log'], ['health', 'Health'], ['spending', 'Money'], ['summary', 'Dashboard'], ['settings', 'Settings']];
@@ -312,8 +370,28 @@ function askText() {
   return 'Search or jump to…';
 }
 function themePref() { try { return localStorage.getItem('wellness-theme') || 'auto'; } catch { return 'auto'; } }
+// Ocean dusk: a sunset sky over layered waves (light), or a moonlit sea with stars (dark). Painted once per mode.
+function paintScene() {
+  const t = themePref(), dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const box = document.querySelector('.scene'); if (!box || box.dataset.mode === (dark ? 'd' : 'l')) return;
+  box.dataset.mode = dark ? 'd' : 'l';
+  let seed = 11; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  const W = 1440, H = 900;
+  const wave = (base, amp, n) => { const p = []; for (let i = 0; i <= n; i++) p.push([Math.round(i * W / n), Math.round(base - amp * (0.2 + rnd() * 0.8))]);
+    let d = `M0 ${H} L${p[0][0]} ${p[0][1]}`; for (let i = 1; i < p.length; i++) { const [a, b] = p[i - 1], [x, y] = p[i]; d += ` Q${a} ${b} ${Math.round((a + x) / 2)} ${Math.round((b + y) / 2)}`; } return d + ` L${W} ${p[n][1]} L${W} ${H} Z`; };
+  const cols = dark ? ['#0f4a5e', '#0a3446', '#06212f'] : ['#7cc3d4', '#3f9ab3', '#1f6f8b'];
+  const waves = [wave(630, 56, 10), wave(720, 62, 9), wave(810, 56, 8)].map((d, i) => `<path d="${d}" fill="${cols[i]}" opacity="${[0.72, 0.86, 1][i]}"/>`).join('');
+  let stars = '';
+  if (dark) { seed = 341; for (let i = 0; i < 90; i++) stars += `<circle cx="${Math.round(rnd() * W)}" cy="${Math.round(rnd() * 470)}" r="${(0.6 + rnd() * 1.2).toFixed(1)}" fill="#fff" opacity="${(0.35 + rnd() * 0.6).toFixed(2)}"/>`; }
+  const orb = dark ? '<circle cx="340" cy="320" r="56" fill="#e6fbff" opacity=".92"/><circle cx="340" cy="320" r="104" fill="#e6fbff" opacity=".12"/>'
+    : '<circle cx="340" cy="330" r="80" fill="#fff1dc" opacity=".92"/><circle cx="340" cy="330" r="128" fill="#fff1dc" opacity=".2"/>';
+  let svg = box.querySelector('svg.sea');
+  if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'sea'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'xMidYMax slice'); box.prepend(svg); }
+  svg.innerHTML = stars + orb + waves;
+}
 function applyTheme() {
   const t = themePref(); if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  paintScene();
   const b = $('#themeBtn'); if (b) { b.innerHTML = ic(t === 'light' ? 'sun' : t === 'dark' ? 'moon' : 'auto', 17); b.title = t === 'auto' ? 'Theme: follows your Mac' : 'Theme: ' + t; }
 }
 function applyBg() { const img = $('#bgimg'); if (!img) return; let u = null; try { u = localStorage.getItem('wellness-bg'); } catch {} if (u) { img.src = u; img.hidden = false; document.body.classList.add('photo'); } else { img.hidden = true; img.removeAttribute('src'); document.body.classList.remove('photo'); } }
@@ -438,96 +516,122 @@ VIEWS.today = () => {
   const day = DB.days[k];
   const d = parseKey(k);
   const isToday = k === todayKey();
-  const sc = dayScore(day);
-  const ring = (p, done, total) => {
-    const C = 226.2, off = (C * (1 - p / 100)).toFixed(1);
-    return `<div class="ring"><svg width="88" height="88" viewBox="0 0 88 88" role="img" aria-label="${done} of ${total} done"><circle cx="44" cy="44" r="36" fill="none" stroke="var(--line2)" stroke-width="8"/><circle cx="44" cy="44" r="36" fill="none" stroke="var(--acc)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}" transform="rotate(-90 44 44)"/></svg><div class="in"><span class="pct">${p}%</span><span class="cnt">${done}/${total}</span></div></div>`;
-  };
-  let nowCard = '';
-  if (day && isToday) {
-    const { now, next } = nowNext(day);
-    const t = nowMins();
-    const dur = (m) => { m = Math.max(0, Math.round(m)); const h = Math.floor(m / 60), mm = m % 60; return h ? `${h}h${mm ? ' ' + mm + 'm' : ''}` : `${mm}m`; };
-    if (now) {
-      const s = mins(now.b.start), e = now.e;
-      const p = Math.min(100, Math.max(0, ((t - s) / Math.max(1, e - s)) * 100));
-      nowCard = `<div class="now">
-        <div class="now-top"><span class="pulse" aria-hidden="true"></span><span class="now-k">Now</span><span class="now-until">until ${fmtTime(now.b.end || (next ? next.b.start : ''))}</span><span class="now-left mono">${dur(e - t)} left</span></div>
-        <div class="now-title">${esc(now.b.title)}</div>
-        <div class="now-bar" role="img" aria-label="${Math.round(p)}% of this block done"><i style="width:${p.toFixed(1)}%"></i></div>
-        ${next ? `<div class="now-next">Next · <span class="mono">${fmtTime(next.b.start)}</span> ${esc(next.b.title)}</div>` : ''}
-      </div>`;
-    } else if (next) {
-      nowCard = `<div class="now">
-        <div class="now-top"><span class="now-k">Up next</span><span class="now-until">at ${fmtTime(next.b.start)}</span><span class="now-left mono">in ${dur(mins(next.b.start) - t)}</span></div>
-        <div class="now-title">${esc(next.b.title)}</div>
-      </div>`;
-    } else {
-      nowCard = `<div class="now"><div class="now-top"><span class="now-k">Done for today</span></div><div class="now-title">Nothing else scheduled</div></div>`;
-    }
-  }
-  const head = `<div class="head">
-    <div class="head-title">
-      <div class="row-flex" style="justify-content:space-between">
-        <span class="kicker">${isToday ? 'Today' : (k < todayKey() ? 'Past day' : 'Upcoming')}</span>
-        ${dateNav('dayNav', isToday ? 'Today' : 'Go to today')}
-      </div>
-      <div class="row-flex" style="align-items:baseline;gap:14px"><h1 class="h1">${DOW[d.getDay()]}</h1><span class="h1sub">${longDate(k)}</span></div>
-      ${day ? `<div class="row-flex" style="margin-top:6px"><span class="pill"><span class="dotc" style="background:${esc(day.color || 'var(--dot)')}"></span>${esc(day.planName || 'Custom day')}</span>
-        <button class="btn ghost sm" data-a="editDay">${ui.editDay ? 'Done editing' : 'Edit this day'}</button>
-        <button class="btn ghost sm" data-a="clearDay">Clear plan</button></div>` : ''}
-    </div>
-    ${nowCard}
-    ${sc ? ring(sc.pct, sc.done, sc.total) : ''}
+  const S = DB.settings;
+  const dayName = DOW[d.getDay()] + ', ' + longDate(k);
+
+  // ---- left column: clock, day type, focus, score
+  const clock = `<div class="tcard tclock">
+    <div class="row-flex" style="justify-content:space-between"><span class="tk">${isToday ? dayName : (k < todayKey() ? 'Past day' : 'Upcoming')}</span>${dateNav('dayNav', isToday ? 'Today' : 'Go to today')}</div>
+    ${isToday ? `<div class="tbig" id="tClock">${clockText()}</div>` : `<div class="tbig tdate">${dayName}</div>`}
+    ${day ? `<div class="row-flex tdaytype"><span class="pill"><span class="dotc" style="background:${esc(day.color || 'var(--dot)')}"></span>${esc(day.planName || 'Custom day')}</span>
+      <button class="btn ghost sm" data-a="editDay">${ui.editDay ? 'Done editing' : 'Edit this day'}</button>
+      <button class="btn ghost sm" data-a="clearDay">Clear plan</button></div>` : ''}
   </div>`;
 
+  let focus = '';
+  if (day && isToday) {
+    const { now } = nowNext(day);
+    const f = focusState(now);
+    const running = !!f.endsAt;
+    const total = now ? Math.max(1, Math.floor((now.e - mins(now.b.start)) / (f.len + 5))) : 0;
+    const label = now ? `${esc(now.b.title)} · round ${Math.min(f.rounds + 1, total)} of ${total}` : 'Start a round any time';
+    focus = `<div class="tcard tfocus">
+      <div class="row-flex" style="justify-content:space-between"><span class="tk">Focus</span>
+        <div class="seg sm" role="group" aria-label="Round length">${[25, 50].map((n) => `<button class="${f.len === n ? 'on' : ''}" data-a="focusLen" data-v="${n}" aria-pressed="${f.len === n}">${n} min</button>`).join('')}</div></div>
+      <div class="row-flex" style="justify-content:space-between;flex-wrap:nowrap">
+        <div class="tbig tmid" id="tFocus">${fmtClock(focusLeftMs(f))}</div>
+        <div class="row-flex" style="flex-wrap:nowrap;gap:6px">
+          <button class="btn tpill" data-a="${running ? 'focusPause' : 'focusStart'}">${running ? 'Pause' : (f.left != null ? 'Resume' : 'Start')}</button>
+          ${running || f.left != null ? `<button class="icon-btn" data-a="focusReset" aria-label="Reset the timer">${ic('x', 14, 2.2)}</button>` : ''}
+        </div>
+      </div>
+      <div class="tsub">${label}${f.rounds ? ` · ${f.rounds} done today` : ''}</div>
+    </div>`;
+  }
+
+  const sc = onTimeScore(k, day);
+  const score = sc ? `<div class="tcard tscore">
+    <span class="tk">Day score${isToday ? ' so far' : ''}</span>
+    <div class="row-flex" style="align-items:baseline;gap:10px"><span class="tbig tmid">${sc.due ? sc.score : '—'}</span><span class="tsub">${sc.due ? `${sc.onTime} of ${sc.due} block${sc.due === 1 ? '' : 's'} on time` : 'Counts once a block ends'}</span></div>
+    ${sc.late ? `<div class="tsub">${sc.late} ticked late · ${sc.missed} missed</div>` : sc.missed ? `<div class="tsub">${sc.missed} missed</div>` : ''}
+  </div>` : '';
+
+  // ---- right column: protein, calories, money, quick add
+  const ft = foodTotals(k), burn = DB.burns[k];
+  const pT = num(S.proteinTarget) || 70, fT = num(S.fiberTarget) || 20;
+  const C = 289, pOff = (C * (1 - Math.min(1, ft.p / pT))).toFixed(1), toGo = Math.max(0, Math.round(pT - ft.p));
+  const protein = `<div class="tcard tprot">
+    <svg width="104" height="104" viewBox="0 0 110 110" role="img" aria-label="Protein ${Math.round(ft.p)} of ${pT} grams"><circle cx="55" cy="55" r="46" fill="none" stroke="var(--line2)" stroke-width="10"/><circle cx="55" cy="55" r="46" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${pOff}" transform="rotate(-90 55 55)"/><text x="55" y="58" text-anchor="middle" font-size="22" font-weight="800" fill="var(--ink)">${Math.round(ft.p)} g</text><text x="55" y="76" text-anchor="middle" font-size="11" fill="var(--ink2)">of ${pT}</text></svg>
+    <div><span class="tk">Protein</span><div class="tline">${toGo ? `${toGo} g to go.` : 'Goal hit.'}${toGo && isToday && nowMins() < 20 * 60 ? '<br>Dinner can cover it.' : ''}</div></div>
+  </div>`;
+  const cal = `<div class="tcard tgrid">
+    <div><span class="tk">Eaten</span><b>${ft.n ? Math.round(ft.cal).toLocaleString('en-US') : '—'}</b></div>
+    <div><span class="tk">Burned</span><b>${burn != null ? Math.round(burn).toLocaleString('en-US') : '—'}</b></div>
+    <div><span class="tk">Deficit</span><b>${burn != null && ft.n ? Math.round(burn - ft.cal).toLocaleString('en-US') : '—'}</b></div>
+    <div><span class="tk">Fiber</span><b>${ft.n ? Math.round(ft.fib) + ' g' : '—'}</b><small>of ${fT} g</small></div>
+  </div>`;
+  const mk = monthKey(k), dn = +k.slice(8, 10);
+  const spent = sumAmt(expensesIn(mk + '-01', k));
+  const pm = addMonths(mk, -1), prev = sumAmt(expensesIn(pm + '-01', pm + '-' + pad(Math.min(dn, daysIn(pm)))));
+  const diff = prev ? Math.round(((spent - prev) / prev) * 100) : null;
+  const moneyCard = `<button class="tcard tmoney" data-a="go" data-v="spending">
+    <span class="tk">${MON[+mk.slice(5) - 1]} spending</span><b class="tbig tsm">${money(spent)}</b>
+    <span class="tsub">${diff == null ? 'Nothing last month to compare' : diff === 0 ? 'Same as last month so far' : `${Math.abs(diff)}% ${diff < 0 ? 'under' : 'over'} ${MON[+pm.slice(5) - 1]} so far`}</span>
+  </button>`;
+  const quick = `<button class="tcard tquick" data-a="cmdOpen">${ic('plus', 15, 2.4)} Log food, workout or expense <kbd>⌘K</kbd></button>`;
+
+  // ---- middle: the plan
+  let plan;
   if (!day) {
     const opts = DB.plans.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-    const body = DB.plans.length
-      ? `<p>No plan on ${isToday ? 'today' : shortDay(k)} yet. Pick one of your saved plans; you can still change individual blocks afterwards.</p>
-         <div class="row-flex"><select class="sel" id="applySel" aria-label="Plan">${opts}</select><button class="btn primary" data-a="applyHere">Use this plan</button></div>
-         <button class="btn ghost sm" data-a="blankDay">or start a blank day</button>`
-      : `<p>You haven’t made any plans yet. Create your first plan (a Gym/Work day, a Rest/Work day, anything) and it becomes a template you can drop onto any day.</p>
-         <div class="row-flex"><button class="btn primary" data-a="newPlan">${ic('plus', 14, 2.2)} Create your first plan</button><button class="btn" data-a="blankDay">Just plan this day</button></div>`;
-    return head + `<div class="cols"><div class="grow"><div class="empty-state"><h2 class="h2">Nothing planned</h2>${body}</div></div>${weekPanel(k)}</div>`;
+    plan = `<div class="tcard tplan"><h1 class="th1">Nothing planned</h1>${DB.plans.length
+      ? `<p class="tsub">No plan on ${isToday ? 'today' : shortDay(k)} yet. Pick one of your saved plans; you can still change single blocks afterwards.</p>
+         <div class="row-flex"><select class="sel" id="applySel" aria-label="Plan">${opts}</select><button class="btn primary" data-a="applyHere">Use this plan</button><button class="btn ghost sm" data-a="blankDay">or start a blank day</button></div>`
+      : `<p class="tsub">You haven’t made any plans yet. A plan is a template (a Gym/Work day, a Rest day) you can drop onto any day.</p>
+         <div class="row-flex"><button class="btn primary" data-a="newPlan">${ic('plus', 14, 2.2)} Create your first plan</button><button class="btn" data-a="blankDay">Just plan this day</button></div>`}</div>`;
+  } else if (ui.editDay) {
+    plan = `<div class="tcard tplan"><h1 class="th1">Edit ${isToday ? 'today' : shortDay(k)}</h1><div class="tsub">Changes here only affect ${shortDay(k)}. Your saved plan stays the same.</div>${blockEditor('day', day.blocks)}</div>`;
+  } else {
+    const { now } = isToday ? nowNext(day) : { now: null };
+    const warns = choiceWarnings(day);
+    const doneN = day.blocks.filter((b) => day.done[b.id]).length;
+    const rows = day.blocks.map((b, i) => {
+      const done = !!day.done[b.id], isNow = now && now.i === i;
+      let choice = '';
+      if (b.kind === 'choice') {
+        const v = day.choices[b.id];
+        choice = `<button class="pick ${v ? 'set' : ''}" data-a="pickOpen" data-b="${b.id}" aria-expanded="${ui.open === b.id}">${esc(v || 'Choose…')}${ic('down', 12, 2.5)}</button>`;
+      }
+      let row = `<div class="prow ${isNow ? 'isnow' : ''} ${done ? 'done' : ''} ${warns[b.id] ? 'warned' : ''}">
+        <span class="pt">${b.start ? fmtTime(b.start) : '—'}</span>
+        <span class="pn">${esc(b.title || 'Untitled')}${isNow ? '<span class="tagnow">now</span>' : ''}${warns[b.id] ? `<span class="pwarn">${esc(warns[b.id])}</span>` : ''}</span>
+        ${choice || '<span></span>'}
+        <button class="chk ${done ? 'on' : ''}" data-a="tick" data-b="${b.id}" aria-pressed="${done}" aria-label="${done ? 'Unmark' : 'Mark done'}: ${esc(b.title)}"><span class="box">${done ? ic('check', 13, 3.2) : ''}</span></button>
+      </div>`;
+      if (ui.open === b.id) {
+        const L = listById(b.listId);
+        const used = usedElsewhere(day, b);
+        const opts = L ? L.options.map((o) => { const u = used[o]; return `<button class="chip ${day.choices[b.id] === o ? 'on' : ''} ${u ? 'used' : ''}" data-a="pick" data-b="${b.id}" data-o="${esc(o)}" aria-pressed="${day.choices[b.id] === o}" ${u ? `title="Already your pick for ${esc(u)}"` : ''}>${esc(o)}${u ? ' · used' : ''}</button>`; }).join('') : '';
+        row += `<div class="chips pchips" role="group" aria-label="Choose for ${esc(b.title)}">${opts || '<span class="faint">This list has no options yet. Add some under Plans → Choice lists.</span>'}${day.choices[b.id] ? `<button class="chip" data-a="pick" data-b="${b.id}" data-o="">Clear</button>` : ''}</div>`;
+      }
+      return row;
+    }).join('');
+    const wn = Object.keys(warns).length;
+    plan = `<div class="tcard tplan">
+      <div class="row-flex" style="justify-content:space-between"><h1 class="th1">${isToday ? 'Today’s plan' : 'Plan'}</h1><span class="tk">${doneN} of ${day.blocks.length} done</span></div>
+      <div class="tbar"><i style="width:${pct(doneN, day.blocks.length)}%"></i></div>
+      ${wn ? `<div class="tvariety">${ic('alert', 15, 2.2)} Your free time repeats today. Pick something different so morning and evening aren’t the same.</div>` : ''}
+      <div class="plist">${rows || '<div class="faint" style="padding:10px">No blocks. Use “Edit this day” to add some.</div>'}</div>
+      <label class="tk" for="dayNotes" style="margin-top:6px">Notes</label>
+      <textarea id="dayNotes" class="inp tnotes" rows="2" placeholder="Anything worth remembering about this day" data-c="notes">${esc(day.notes || '')}</textarea>
+    </div>`;
   }
 
-  if (ui.editDay) {
-    return head + `<div class="section" style="margin-top:0"><div class="hint">Changes here only affect ${shortDay(k)}. Your saved plan stays the same.</div>${blockEditor('day', day.blocks)}</div>`;
-  }
-
-  const { now } = isToday ? nowNext(day) : { now: null };
-  const warns = choiceWarnings(day);
-  const rows = day.blocks.map((b, i) => {
-    const done = !!day.done[b.id];
-    const isNow = now && now.i === i;
-    let choice = '<span class="faint">—</span>';
-    if (b.kind === 'choice') {
-      const v = day.choices[b.id];
-      choice = `<button class="pick ${v ? 'set' : ''}" data-a="pickOpen" data-b="${b.id}" aria-expanded="${ui.open === b.id}">${esc(v || 'Choose…')}${ic('down', 12, 2.5)}</button>${warns[b.id] ? `<div class="warn">${esc(warns[b.id])}</div>` : ''}`;
-    }
-    let row = `<tr class="${isNow ? 'now-row' : ''} ${done ? 'done' : ''}">
-      <td class="g">${i + 1}</td>
-      <td class="mono" style="font-size:12.5px;color:var(--ink2)">${fmtRange(b)}</td>
-      <td class="task" style="${isNow ? 'font-weight:600' : ''}">${esc(b.title || 'Untitled')}${isNow ? '<span class="tag-now">NOW</span>' : ''}</td>
-      <td>${choice}</td>
-      <td class="c" style="padding:2px"><button class="chk ${done ? 'on' : ''}" data-a="tick" data-b="${b.id}" aria-pressed="${done}" aria-label="${done ? 'Unmark' : 'Mark done'}: ${esc(b.title)}"><span class="box">${done ? ic('check', 13, 3.2) : ''}</span></button></td>
-    </tr>`;
-    if (ui.open === b.id) {
-      const L = listById(b.listId);
-      const opts = L ? L.options.map((o) => `<button class="chip ${day.choices[b.id] === o ? 'on' : ''}" data-a="pick" data-b="${b.id}" data-o="${esc(o)}" aria-pressed="${day.choices[b.id] === o}">${esc(o)}</button>`).join('') : '';
-      row += `<tr class="chiprow"><td class="g"></td><td colspan="4"><div class="chips" role="group" aria-label="Choose for ${esc(b.title)}">${opts || '<span class="faint">This list has no options yet. Add some under Plans → Choice lists.</span>'}${day.choices[b.id] ? `<button class="chip" data-a="pick" data-b="${b.id}" data-o="">Clear</button>` : ''}</div></td></tr>`;
-    }
-    return row;
-  }).join('');
-  const sheet = `<div class="sheet"><table>
-    <colgroup><col style="width:40px"><col style="width:150px"><col><col style="width:200px"><col style="width:72px"></colgroup>
-    <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td>D</td></tr>
-    <tr><th class="g">#</th><th>Time</th><th>Task</th><th>Choice</th><th class="c">Done</th></tr>
-    ${rows || '<tr><td class="g">1</td><td colspan="4" class="faint">No blocks. Use “Edit this day” to add some.</td></tr>'}
-  </table></div>
-  <div class="section"><label class="fld" for="dayNotes">Notes</label><textarea id="dayNotes" class="inp" rows="3" placeholder="Anything worth remembering about this day" data-c="notes">${esc(day.notes || '')}</textarea></div>`;
-  return head + `<div class="cols"><div class="grow">${sheet}</div>${weekPanel(k)}</div>`;
+  return `<div class="tday">
+    <div class="tcol">${clock}${focus}${score}</div>
+    ${plan}
+    <div class="tcol">${protein}${cal}${moneyCard}${quick}</div>
+  </div>`;
 };
 
 function weekPanel(k) {
@@ -1815,7 +1919,11 @@ const A = {
   sFilt: (el) => { const f = { k: el.dataset.k, v: el.dataset.v, m: ui.sMonth }; ui.sFilter = ui.sFilter && ui.sFilter.k === f.k && ui.sFilter.v === f.v ? null : f; render(); },
   sFiltClear: () => { ui.sFilter = null; render(); },
   openDay: (el) => { ui.date = el.dataset.k; ui.view = 'today'; ui.open = null; ui.editDay = false; render(); },
-  tick: (el) => { const d = DB.days[ui.date]; d.done[el.dataset.b] = !d.done[el.dataset.b]; save(); render(); },
+  tick: (el) => { const d = DB.days[ui.date], id = el.dataset.b; d.done[id] = !d.done[id]; d.doneAt = d.doneAt || {}; if (d.done[id]) { const n = new Date(); d.doneAt[id] = todayKey() + ' ' + pad(n.getHours()) + ':' + pad(n.getMinutes()); } else delete d.doneAt[id]; save(); render(); },
+  focusStart: () => { const day = DB.days[todayKey()]; const f = focusState(day ? nowNext(day).now : null); f.endsAt = Date.now() + focusLeftMs(f); f.left = null; Focus.set(f); render(); },
+  focusPause: () => { const f = Focus.get(); f.left = Math.max(0, (f.endsAt || Date.now()) - Date.now()); f.endsAt = null; Focus.set(f); render(); },
+  focusReset: () => { const f = Focus.get(); f.endsAt = null; f.left = null; Focus.set(f); render(); },
+  focusLen: (el) => { const f = Focus.get(); f.len = +el.dataset.v; f.endsAt = null; f.left = null; f.date = f.date || todayKey(); Focus.set(f); render(); },
   pickOpen: (el) => { ui.open = ui.open === el.dataset.b ? null : el.dataset.b; render(); },
   pick: (el) => { const d = DB.days[ui.date]; if (el.dataset.o) d.choices[el.dataset.b] = el.dataset.o; else delete d.choices[el.dataset.b]; ui.open = null; save(); render(); },
   applyHere: () => { const id = $('#applySel').value; if (applyPlan(ui.date, id)) render(); },
@@ -2156,6 +2264,7 @@ setInterval(() => {
   if (ui.view === 'today' && !ui.editDay && !(active && active.matches('input,textarea,select'))) render();
 }, 60 * 1000);
 
+if (window.api && window.api.onQuickAdd) window.api.onQuickAdd(() => A.cmdOpen());
 if (window.api && window.api.onUpdateReady) window.api.onUpdateReady((r) => {
   const t = $('#toast');
   t.innerHTML = `Wellness updated to version ${r.version}. <button class="btn sm" style="margin-left:10px" data-a="updReload">Reload</button>`;

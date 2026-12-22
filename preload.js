@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld('api', {
   updateSet: (cfg) => ipcRenderer.invoke('update:set', cfg),
   updateCheck: () => ipcRenderer.invoke('update:check'),
   reload: () => ipcRenderer.invoke('update:reload'),
-  onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, r) => cb(r))
+  onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, r) => cb(r)),
+  onQuickAdd: (cb) => ipcRenderer.on('cmd:open', () => cb())
 });

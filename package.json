@@ -1,7 +1,7 @@
 {
   "name": "wellness",
   "productName": "Wellness",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Personal routine, health and spending tracker",
   "main": "main.js",
   "scripts": {
@@ -34,6 +34,6 @@
   "wellness": {
     "repo": "satwikmedipalli/Wellness",
     "branch": "main",
-    "shell": 3
+    "shell": 4
   }
 }

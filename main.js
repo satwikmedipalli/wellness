@@ -1,7 +1,7 @@
 // Wellness — Electron main process
 // Stores everything in one JSON file in the app's data folder and
 // fires a Mac notification when a block with an alert starts.
-const { app, BrowserWindow, ipcMain, Notification, nativeTheme, shell, powerSaveBlocker, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, nativeTheme, shell, powerSaveBlocker, powerMonitor, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const updater = require('./updater');
@@ -131,6 +131,62 @@ function formatTime(hm) {
   return h12 + ':' + pad(m) + ' ' + ap;
 }
 
+
+// ---- menu bar -------------------------------------------------------------
+// Shows the current block and time left next to the clock; the menu lists today's blocks and food totals.
+let tray = null;
+function showWindow(then) {
+  if (!win || win.isDestroyed()) createWindow();
+  win.show(); win.focus();
+  if (then) { if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(then, 400)); else then(); }
+}
+function blockEndMin(blocks, i) {
+  const b = blocks[i];
+  if (b.end && /^\d{2}:\d{2}$/.test(b.end)) return toMin(b.end);
+  for (let j = i + 1; j < blocks.length; j++) if (blocks[j].start) return toMin(blocks[j].start);
+  return toMin(b.start) + 60;
+}
+const dur = (m) => { m = Math.max(0, Math.round(m)); const h = Math.floor(m / 60), mm = m % 60; return h ? h + 'h' + (mm ? ' ' + mm + 'm' : '') : mm + 'm'; };
+function updateTray() {
+  if (!tray) return;
+  const data = readData() || {};
+  const now = new Date(), key = localDateKey(now), t = now.getHours() * 60 + now.getMinutes();
+  const day = data.days && data.days[key];
+  const items = [];
+  let title = '';
+  if (day && Array.isArray(day.blocks) && day.blocks.length) {
+    let cur = null, next = null;
+    day.blocks.forEach((b, i) => {
+      if (!b.start || !/^\d{2}:\d{2}$/.test(b.start)) return;
+      const s = toMin(b.start), e = blockEndMin(day.blocks, i);
+      if (s <= t && t < e && !cur) cur = { b, e };
+      if (s > t && !next) next = b;
+    });
+    if (cur) title = (cur.b.title || 'Block') + ' · ' + dur(cur.e - t) + ' left';
+    else if (next) title = 'Next: ' + (next.title || 'Block') + ' ' + formatTime(next.start);
+    else title = 'Day done';
+    items.push({ label: (day.planName || 'Today') + ' · ' + day.blocks.filter((b) => day.done && day.done[b.id]).length + ' of ' + day.blocks.length + ' done', enabled: false });
+    day.blocks.forEach((b) => items.push({ label: (b.start ? formatTime(b.start) + '  ' : '') + (b.title || 'Untitled') + (day.choices && day.choices[b.id] ? ' · ' + day.choices[b.id] : ''), type: 'checkbox', checked: !!(day.done && day.done[b.id]), enabled: false }));
+  } else items.push({ label: 'No plan today', enabled: false });
+  const foods = (data.foods || []).filter((f) => f.date === key);
+  const cal = foods.reduce((a, f) => a + (+f.cal || 0), 0), p = foods.reduce((a, f) => a + (+f.p || 0), 0);
+  const burn = data.burns && data.burns[key], target = (data.settings && +data.settings.proteinTarget) || 70;
+  items.push({ type: 'separator' });
+  items.push({ label: 'Eaten ' + Math.round(cal).toLocaleString('en-US') + (burn != null ? ' · Burned ' + Math.round(burn).toLocaleString('en-US') + ' · Deficit ' + Math.round(burn - cal).toLocaleString('en-US') : ''), enabled: false });
+  items.push({ label: 'Protein ' + Math.round(p) + ' of ' + target + ' g', enabled: false });
+  items.push({ type: 'separator' });
+  items.push({ label: 'Open Wellness', click: () => showWindow() });
+  items.push({ label: 'Quick add…', accelerator: 'Command+K', click: () => showWindow(() => win.webContents.send('cmd:open')) });
+  items.push({ type: 'separator' });
+  items.push({ label: 'Quit Wellness', role: 'quit' });
+  tray.setTitle(title.length > 34 ? title.slice(0, 33) + '…' : title);
+  tray.setToolTip('Wellness');
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+function startTray() {
+  try { tray = new Tray(nativeImage.createEmpty()); updateTray(); setInterval(updateTray, 30 * 1000); } catch {}
+}
+
 async function runUpdateCheck() {
   const r = await updater.check();
   if (r.status === 'updated' && win && !win.isDestroyed()) win.webContents.send('update:ready', r);
@@ -142,7 +198,7 @@ app.setName('Wellness');
 
 app.whenReady().then(() => {
   ipcMain.handle('data:load', () => readData());
-  ipcMain.handle('data:save', (_e, data) => { writeData(data); return true; });
+  ipcMain.handle('data:save', (_e, data) => { writeData(data); setTimeout(updateTray, 200); return true; });
   ipcMain.handle('app:setOpenAtLogin', (_e, on) => { app.setLoginItemSettings({ openAtLogin: !!on }); return app.getLoginItemSettings().openAtLogin; });
   ipcMain.handle('app:getOpenAtLogin', () => app.getLoginItemSettings().openAtLogin);
   ipcMain.handle('app:testNotification', () => {
@@ -155,6 +211,7 @@ app.whenReady().then(() => {
   ipcMain.handle('update:reload', () => { if (win) win.loadFile(updater.entry()); return true; });
 
   createWindow();
+  startTray();
 
   // look for new versions on GitHub shortly after launch, then every 3 hours
   setTimeout(runUpdateCheck, 8 * 1000);
