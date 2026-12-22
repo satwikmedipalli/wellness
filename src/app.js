@@ -102,7 +102,7 @@ function defaults() {
     expenses: [],
     income: [], incomeSources: ['Salary', 'Stocks'], pay: { on: false, amount: 0, freq: 'biweekly', next: '' },
     trades: [], cardio: [],
-    recurring: [], cardDues: {}
+    recurring: [], cardDues: {}, weekNotes: {}
   };
 }
 
@@ -343,6 +343,13 @@ function focusTick() {
   if (ui.view === 'today') render();
 }
 setInterval(focusTick, 1000);
+// Sunday from 7 PM: one Mac notification pointing to the week review.
+setInterval(() => {
+  const d = new Date(); if (d.getDay() !== 0 || d.getHours() < 19 || !DB) return;
+  const ws = weekStart(todayKey()); let last = null; try { last = localStorage.getItem('wellness-review'); } catch {}
+  if (last === ws) return; try { localStorage.setItem('wellness-review', ws); } catch {}
+  try { const n = new Notification('Your week in review', { body: 'Scores, deficit, protein, workouts and spending for this week.' }); n.onclick = () => { ui.week = ws; go('week'); }; } catch {}
+}, 60 * 1000);
 
 // ---------- shell ----------
 const NAV = [['today', 'Today'], ['week', 'Week'], ['plans', 'Plans'], ['log', 'Log'], ['health', 'Health'], ['spending', 'Money'], ['summary', 'Dashboard'], ['settings', 'Settings']];
@@ -646,35 +653,107 @@ function weekPanel(k) {
 }
 
 VIEWS.week = () => {
-  const ws = ui.week;
-  const we = addDays(ws, 6);
-  const planOpts = (sel) => `<option value="">— None —</option>` + DB.plans.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-  const rows = [0, 1, 2, 3, 4, 5, 6].map((i) => {
-    const k = addDays(ws, i);
-    const day = DB.days[k];
-    const sc = dayScore(day);
+  const ws = ui.week, we = addDays(ws, 6), tk = todayKey(), S = DB.settings;
+  const keys = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(ws, i));
+  const lastWs = addDays(ws, -7);
+  const planOpts = (sel) => `<option value="">No plan</option>` + DB.plans.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+
+  // 1 · calendar: each day's blocks as time slots
+  let lo = 5 * 60, hi = 23 * 60;
+  keys.forEach((k) => { const d = DB.days[k]; if (d) d.blocks.forEach((b, i) => { if (!b.start) return; lo = Math.min(lo, mins(b.start)); hi = Math.max(hi, blockEnd(d.blocks, i)); }); });
+  lo = Math.floor(lo / 60) * 60; hi = Math.ceil(hi / 60) * 60;
+  const H = 520, ppm = H / (hi - lo);
+  const hours = []; for (let m = lo; m <= hi; m += 120) hours.push(`<span style="top:${((m - lo) * ppm).toFixed(1)}px">${fmtTime(pad(Math.floor(m / 60) % 24) + ':00').replace(':00', '')}</span>`);
+  const cols = keys.map((k) => {
+    const day = DB.days[k], d = parseKey(k), sc = onTimeScore(k, day);
     const custom = day && !planById(day.planId);
-    const picks = day ? day.blocks.filter((b) => b.kind === 'choice' && day.choices[b.id]).map((b) => day.choices[b.id]) : [];
-    return `<tr class="${k === todayKey() ? 'today' : ''}">
-      <td class="g">${i + 1}</td>
-      <td><span style="font-weight:600">${DOW[parseKey(k).getDay()]}</span> <span class="mono muted" style="font-size:12px">${longDate(k).replace(/^\w+/, (m) => m.slice(0, 3))}</span></td>
-      <td><select class="sel" data-c="weekPlan" data-k="${k}" aria-label="Plan for ${shortDay(k)}">${custom ? `<option value="__custom" selected>${esc(day.planName || 'Custom day')}</option>` : ''}${planOpts(day && !custom ? day.planId : '')}</select></td>
-      <td class="mono r">${sc ? sc.done + '/' + sc.total : ''}</td>
-      <td class="mono r">${sc ? sc.pct + '%' : ''}</td>
-      <td class="small">${esc(picks.join(', '))}</td>
-      <td class="c"><button class="btn sm" data-a="openDay" data-k="${k}">Open</button></td>
-    </tr>`;
+    const slots = day ? day.blocks.map((b, i) => {
+      if (!b.start) return '';
+      const s = mins(b.start), e = blockEnd(day.blocks, i), done = !!day.done[b.id];
+      const pick = b.kind === 'choice' && day.choices[b.id] ? ' · ' + day.choices[b.id] : '';
+      const h = Math.max(15, (e - s) * ppm - 2);
+      return `<div class="wslot ${done ? 'done' : ''}" style="top:${((s - lo) * ppm).toFixed(1)}px;height:${h.toFixed(1)}px;--c:${esc(day.color || 'var(--dot)')}" data-tip="${esc(fmtRange(b) + ' · ' + (b.title || 'Untitled') + pick + (done ? ' · done' : ''))}">${h >= 26 ? `<b>${esc(b.title || 'Untitled')}</b>${h >= 40 && pick ? `<small>${esc(pick.slice(3))}</small>` : ''}` : ''}</div>`;
+    }).join('') : `<div class="wempty">Drop a plan here</div>`;
+    const nowLine = k === tk ? (() => { const t = nowMins(); return t >= lo && t <= hi ? `<i class="wnow" style="top:${((t - lo) * ppm).toFixed(1)}px"></i>` : ''; })() : '';
+    return `<div class="wcol ${k === tk ? 'today' : ''}" data-drop-day="${k}">
+      <button class="whead" data-a="openDay" data-k="${k}"><span>${DOW[d.getDay()].slice(0, 3)}</span><b>${d.getDate()}</b>${sc && sc.due ? `<em class="${sc.score >= 80 ? 'good' : sc.score < 50 ? 'low' : ''}">${sc.score}</em>` : ''}</button>
+      <select class="sel wsel" data-c="weekPlan" data-k="${k}" aria-label="Plan for ${shortDay(k)}">${custom ? `<option value="__custom" selected>${esc(day.planName || 'Custom day')}</option>` : ''}${planOpts(day && !custom ? day.planId : '')}</select>
+      <div class="wtrack" style="height:${H}px;--hr:${(120 * ppm).toFixed(1)}px">${slots}${nowLine}</div>
+    </div>`;
   }).join('');
-  const fillOpts = DB.plans.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-  return `<div class="head"><div class="head-title"><span class="kicker">Week</span><div class="row-flex" style="align-items:baseline;gap:14px"><h1 class="h1">${MON[parseKey(ws).getMonth()]} ${parseKey(ws).getDate()}</h1><span class="h1sub">to ${longDate(we)}</span></div></div>${dateNav('weekNav', 'This week')}</div>
-  ${DB.plans.length ? '' : `<div class="empty-state" style="margin-bottom:18px"><p>Make a plan first, then drop it onto any day here, including days that already happened.</p><button class="btn primary" data-a="newPlan">${ic('plus', 14, 2.2)} Create a plan</button></div>`}
-  <div class="sheet"><table>
-    <colgroup><col style="width:40px"><col style="width:190px"><col style="width:220px"><col style="width:80px"><col style="width:76px"><col><col style="width:86px"></colgroup>
-    <tr class="letters"><td></td><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td><td></td></tr>
-    <tr><th class="g">#</th><th>Day</th><th>Plan</th><th class="r">Done</th><th class="r">Score</th><th>Picks</th><th></th></tr>
-    ${rows}
-  </table>
-  ${DB.plans.length ? `<div class="addbar"><span class="small muted">Fill every empty day this week with</span><select class="sel" id="fillSel" aria-label="Plan to fill">${fillOpts}</select><button class="btn" data-a="fillWeek">Fill empty days</button></div>` : ''}</div>`;
+  const strip = DB.plans.length ? `<div class="wstrip"><span class="tk">Drag a plan onto a day</span>${DB.plans.map((p) => `<span class="wplan" draggable="true" data-drag-plan="${p.id}"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`).join('')}
+    <span style="flex:1"></span>
+    <button class="btn sm" data-a="copyWeek" title="Give each day this week the same plan it had last week">Copy last week</button>
+    <select class="sel" id="fillSel" aria-label="Plan to fill">${DB.plans.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm" data-a="fillWeek">Fill empty days</button></div>`
+    : `<div class="tvariety" style="margin-bottom:14px">Make a plan first under Plans, then drag it onto any day here.</div>`;
+
+  // 2 · day scores
+  const scores = keys.map((k) => ({ k, s: onTimeScore(k, DB.days[k]) })).filter((x) => x.s && x.s.due);
+  const avg = scores.length ? Math.round(scores.reduce((a, x) => a + x.s.score, 0) / scores.length) : null;
+  const best = scores.reduce((b, x) => (!b || x.s.score > b.s.score ? x : b), null);
+  const scoreCard = `<div class="tcard"><div class="row-flex" style="justify-content:space-between"><span class="tk">Day scores</span><span class="tk">on time</span></div>
+    <div class="row-flex" style="align-items:baseline;gap:10px"><span class="tbig tmid">${avg ?? '—'}</span><span class="tsub">${avg == null ? 'No finished blocks yet' : 'week average' + (best ? ` · best ${DOW[parseKey(best.k).getDay()]} (${best.s.score})` : '')}</span></div>
+    <div class="wbars">${keys.map((k) => { const s = onTimeScore(k, DB.days[k]); const v = s && s.due ? s.score : null; return `<div data-tip="${esc(shortDay(k) + (v == null ? ' · nothing finished yet' : ` · ${v} · ${s.onTime} of ${s.due} on time`))}"><i style="height:${v == null ? 0 : Math.max(4, v)}%"></i><span>${DOW[parseKey(k).getDay()][0]}</span></div>`; }).join('')}</div></div>`;
+
+  // 5 · health strip
+  const pT = num(S.proteinTarget) || 70, dGoal = num(S.deficitGoal) || 500;
+  const trained = (k) => DB.sessions.some((s) => s.date === k) || (DB.cardio || []).some((c) => c.date === k);
+  const hrows = keys.map((k) => {
+    const ft = foodTotals(k), burn = DB.burns[k], def = burn != null && ft.n ? Math.round(burn - ft.cal) : null;
+    const tr = trainingOn(k).type || (trained(k) ? 'Cardio' : '');
+    return `<div class="whr ${k === tk ? 'today' : ''}"><span>${DOW[parseKey(k).getDay()].slice(0, 3)}</span>
+      <div class="wdef" data-tip="${esc(def == null ? 'No deficit yet' : `Deficit ${def} of ${dGoal}`)}"><i style="width:${def == null ? 0 : Math.max(2, Math.min(100, (def / dGoal) * 100))}%" class="${def != null && def < 0 ? 'neg' : ''}"></i></div>
+      <b>${def == null ? '—' : def}</b>
+      <span class="wdot ${ft.n && ft.p >= pT ? 'on' : ''}" title="${ft.n ? Math.round(ft.p) + ' g protein' : 'No food logged'}">P</span>
+      <span class="wtr">${esc(tr || (k < tk ? 'Rest' : ''))}</span></div>`;
+  }).join('');
+  const wd = weekDeficit(ws), ww = weekWorkouts(ws), pDays = keys.filter((k) => { const f = foodTotals(k); return f.n && f.p >= pT; }).length;
+  const healthCard = `<div class="tcard"><span class="tk">Health</span>${hrows}
+    <div class="wtot"><div><b>${wd.days ? wd.def.toLocaleString('en-US') : '—'}</b><small>deficit${wd.days ? ` · ≈${r1(wd.def / 7700)} kg` : ''}</small></div><div><b>${ww.done}/${ww.goal}</b><small>workout days</small></div><div><b>${pDays}/7</b><small>protein days</small></div></div></div>`;
+
+  // 6 · money strip
+  const spentDay = keys.map((k) => sumAmt(expensesIn(k, k)));
+  const wTotal = spentDay.reduce((a, b) => a + b, 0), lTotal = sumAmt(expensesIn(lastWs, addDays(lastWs, 6)));
+  const mMax = Math.max(1, ...spentDay);
+  const moneyCard = `<div class="tcard"><div class="row-flex" style="justify-content:space-between"><span class="tk">Spending</span><button class="btn ghost sm" data-a="go" data-v="spending">Money</button></div>
+    <div class="row-flex" style="align-items:baseline;gap:10px"><b class="tbig tsm">${money(wTotal)}</b><span class="tsub">${lTotal ? `${wTotal <= lTotal ? '↓' : '↑'} ${Math.abs(Math.round(((wTotal - lTotal) / lTotal) * 100))}% vs last week` : 'nothing last week'}</span></div>
+    <div class="wbars money">${keys.map((k, i) => `<div data-tip="${esc(shortDay(k) + ' · ' + money(spentDay[i]))}"><i style="height:${spentDay[i] ? Math.max(4, (spentDay[i] / mMax) * 100) : 0}%"></i><span>${DOW[parseKey(k).getDay()][0]}</span></div>`).join('')}</div></div>`;
+
+  // 7 · free-time mix
+  const mix = {};
+  keys.forEach((k) => { const d = DB.days[k]; if (d) d.blocks.forEach((b) => { if (b.kind === 'choice' && d.choices[b.id]) mix[d.choices[b.id]] = (mix[d.choices[b.id]] || 0) + 1; }); });
+  const mixL = Object.entries(mix).sort((a, b) => b[1] - a[1]), mixMax = mixL.length ? mixL[0][1] : 1;
+  const mixCard = `<div class="tcard"><span class="tk">Free time this week</span>${mixL.length ? `<div class="wmix">${mixL.map(([o, n]) => `<div><span>${esc(o)}</span><i style="width:${(n / mixMax) * 100}%"></i><b>${n}</b></div>`).join('')}</div>` : '<div class="tsub">No picks yet. Choose what you do in free-time blocks on Today.</div>'}</div>`;
+
+  // 8 · streaks (counted back from today; today only counts once it's hit)
+  const streak = (test) => { let n = 0, k = tk; if (!test(k)) k = addDays(k, -1); for (let i = 0; i < 400 && test(k); i++) { n++; k = addDays(k, -1); } return n; };
+  const pStreak = streak((k) => { const f = foodTotals(k); return f.n && f.p >= pT; });
+  const sStreak = streak((k) => { const s = onTimeScore(k, DB.days[k]); return !!(s && s.due && s.score >= 80); });
+  const lw = weekWorkouts(lastWs);
+  const streakCard = `<div class="tcard"><span class="tk">Streaks</span>
+    <div class="wstreak"><b>${pStreak}</b><span>day${pStreak === 1 ? '' : 's'} in a row hitting ${pT} g protein</span></div>
+    <div class="wstreak"><b>${sStreak}</b><span>day${sStreak === 1 ? '' : 's'} in a row scoring 80 or more</span></div>
+    <div class="wstreak"><b>${ww.done}</b><span>workout days this week (${lw.done} last week)</span></div></div>`;
+
+  // 9 · review + 10 · note
+  const ended = we < tk || (we === tk && new Date().getHours() >= 18);
+  const top = mixL[0];
+  const lines = [
+    avg != null ? `Day score averaged ${avg}${best ? `, best on ${DOW[parseKey(best.k).getDay()]}` : ''}.` : '',
+    wd.days ? `Deficit ${wd.def.toLocaleString('en-US')} (about ${r1(wd.def / 7700)} kg) over ${wd.days} logged day${wd.days === 1 ? '' : 's'}.` : '',
+    `Protein goal hit on ${pDays} of 7 days. ${ww.done} of ${ww.goal} workout days.`,
+    `Spent ${money(wTotal)}${lTotal ? `, ${wTotal <= lTotal ? 'down' : 'up'} ${Math.abs(Math.round(((wTotal - lTotal) / lTotal) * 100))}% from last week` : ''}.`,
+    top ? `Most free time went to ${top[0]} (${top[1]}×).` : ''
+  ].filter(Boolean);
+  const reviewCard = `<div class="tcard wreview"><span class="tk">${ended ? 'Week in review' : 'Week so far'}</span>
+    <ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    <label class="tk" for="weekNote">Week note</label>
+    <textarea id="weekNote" class="inp tnotes" rows="2" placeholder="One line about this week" data-c="weekNote">${esc((DB.weekNotes || {})[ws] || '')}</textarea></div>`;
+
+  return `<div class="whead2"><div><span class="tk">Week</span><h1 class="th1 big">${MON[parseKey(ws).getMonth()].slice(0, 3)} ${parseKey(ws).getDate()} – ${MON[parseKey(we).getMonth()].slice(0, 3)} ${parseKey(we).getDate()}</h1></div>${dateNav('weekNav', 'This week')}</div>
+    ${strip}
+    <div class="tcard wcal"><div class="whours" aria-hidden="true"><button class="whead" tabindex="-1" style="visibility:hidden"><span>M</span><b>0</b><em>0</em></button><select class="sel wsel" tabindex="-1" style="visibility:hidden"></select><div class="whin" style="height:${H}px">${hours.join('')}</div></div><div class="wcols">${cols}</div></div>
+    <div class="wgrid">${scoreCard}${healthCard}${moneyCard}${mixCard}${streakCard}${reviewCard}</div>`;
 };
 
 VIEWS.plans = () => {
@@ -1952,6 +2031,14 @@ const A = {
   newList: () => { DB.choiceLists.push({ id: uid(), name: 'New list', options: [], distinct: false }); save(); render(); },
   delList: (el) => { const L = listById(el.dataset.l); if (confirm(`Delete the list “${L.name}”?`)) { DB.choiceLists = DB.choiceLists.filter((x) => x !== L); save(); render(); } },
   delOpt: (el) => { listById(el.dataset.l).options.splice(+el.dataset.i, 1); save(); render(); },
+  copyWeek: () => {
+    const ws = ui.week; let n = 0, ask = false;
+    for (let i = 0; i < 7; i++) { const k = addDays(ws, i), d = DB.days[k]; if (DB.days[addDays(k, -7)] && d && (Object.values(d.done || {}).some(Boolean) || Object.keys(d.choices || {}).length)) ask = true; }
+    if (ask && !confirm('Some days this week already have ticks or picks. Replace them with last week’s plans?')) return;
+    for (let i = 0; i < 7; i++) { const k = addDays(ws, i), src = DB.days[addDays(k, -7)]; if (!src) continue;
+      DB.days[k] = { planId: src.planId, planName: src.planName, color: src.color, blocks: src.blocks.map((b) => ({ ...b })), done: {}, choices: {}, notes: DB.days[k] ? DB.days[k].notes || '' : '' }; n++; }
+    save(); render(); toast(n ? `Copied ${n} day${n === 1 ? '' : 's'} from last week` : 'Last week had no plans');
+  },
   fillWeek: () => { const id = $('#fillSel').value; let n = 0; for (let i = 0; i < 7; i++) { const k = addDays(ui.week, i); if (!DB.days[k]) { applyPlan(k, id); n++; } } toast(n ? `Filled ${n} day${n === 1 ? '' : 's'}` : 'No empty days'); render(); },
   addFood: () => {
     const name = $('#fName').value.trim(); if (!name) { $('#fName').focus(); return; }
@@ -2153,6 +2240,7 @@ const C = {
     if (f !== 'title') render();
   },
   notes: (el) => { DB.days[ui.date].notes = el.value; save(); },
+  weekNote: (el) => { DB.weekNotes = DB.weekNotes || {}; if (el.value.trim()) DB.weekNotes[ui.week] = el.value; else delete DB.weekNotes[ui.week]; save(); },
   planName: (el) => { planById(ui.planId).name = el.value.trim() || 'Untitled plan'; save(); render(); },
   weekPlan: (el) => {
     const k = el.dataset.k;
@@ -2235,6 +2323,10 @@ document.addEventListener('focusout', (e) => {
     if (ui.blkResort) { const bl = scopeBlocks(ui.blkResort); ui.blkResort = null; if (bl) { sortBlocks(bl); save(); render(); } }
   }, 120);
 });
+document.addEventListener('dragstart', (e) => { const p = e.target.closest && e.target.closest('[data-drag-plan]'); if (p) { e.dataTransfer.setData('text/plan', p.dataset.dragPlan); e.dataTransfer.effectAllowed = 'copy'; } });
+document.addEventListener('dragover', (e) => { const c = e.target.closest && e.target.closest('[data-drop-day]'); if (c && [...e.dataTransfer.types].includes('text/plan')) { e.preventDefault(); document.querySelectorAll('.wcol.drop').forEach((x) => x !== c && x.classList.remove('drop')); c.classList.add('drop'); } });
+document.addEventListener('dragleave', (e) => { const c = e.target.closest && e.target.closest('[data-drop-day]'); if (c && !c.contains(e.relatedTarget)) c.classList.remove('drop'); });
+document.addEventListener('drop', (e) => { const c = e.target.closest && e.target.closest('[data-drop-day]'); const id = e.dataTransfer.getData('text/plan'); if (!c || !id) return; e.preventDefault(); c.classList.remove('drop'); if (applyPlan(c.dataset.dropDay, id) !== false) { render(); toast(`${planById(id).name} on ${shortDay(c.dataset.dropDay)}`); } else render(); });
 document.addEventListener('change', (e) => { const el = e.target.closest('[data-c]'); if (el && C[el.dataset.c]) C[el.dataset.c](el); });
 document.addEventListener('input', (e) => { const el = e.target.closest('[data-i]'); if (el && I[el.dataset.i]) I[el.dataset.i](el); });
 document.addEventListener('keydown', (e) => {
