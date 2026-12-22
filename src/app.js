@@ -850,7 +850,7 @@ const exStep = (ex) => num(ex.step) || 10;
 // ---------- ab circuit ----------
 // The Abs exercises are done as one circuit: every move back to back, then rest. Each round is one set
 // in each exercise's session for that day; the grid below shows moves as rows and rounds as columns.
-const SPLIT = ['Shoulders & Chest', 'Arms', 'Back', 'Legs', 'Abs'];
+const SPLIT = ['Chest', 'Shoulders', 'Biceps & Forearms', 'Triceps', 'Back & Traps', 'Legs', 'Abs'];
 const UNIT = { reps: 'reps', side: 'reps each side', sec: 'seconds' };
 const abMoves = () => DB.exercises.map((e, i) => ({ e, i })).filter((x) => isBodyweight(x.e)).sort((a, b) => (a.e.pos ?? a.i) - (b.e.pos ?? b.i)).map((x) => x.e);
 function abUnit(ex) {
@@ -932,17 +932,47 @@ function abCircuit(k) {
 
 // What kind of day it is for training: one of the split days, Abs or Rest. Set by the person;
 // until then it is read off what was logged that day.
-// 5 workout days: Shoulders & Chest, Arms, Back, Legs, Abs (the bodyweight circuit and the equipment ab moves).
-const DAY_TYPES = ['Shoulders & Chest', 'Arms', 'Back', 'Legs', 'Abs', 'Rest'];
+// 6 workout days, one muscle each (v41): Chest, Shoulders, Biceps & Forearms, Triceps, Back & Traps, Legs, plus Rest.
+// No fixed weekdays: you pick the day type and its exercises appear. The ab machine and cardio (treadmill, bike) go on any day.
+const DAY_TYPES = ['Chest', 'Shoulders', 'Biceps & Forearms', 'Triceps', 'Back & Traps', 'Legs', 'Rest'];
+// Each day's exercises, decided 2026-12-22: [name, sets, kind]. kind: weights (default), reps (bodyweight, as many as you can),
+// assisted (assisted chin/dip machine: the weight is the help, so less is stronger). Weights start blank.
+const ROUTINE_SEED = {
+  Chest: [['Incline Smith press', 3], ['Flat Smith press', 3], ['Low-to-high cable fly', 2], ['High-to-low cable fly', 2], ['Pec deck', 2], ['Push-ups', 1, 'reps']],
+  Shoulders: [['Shoulder press machine', 3], ['Cable lateral raise', 4], ['Reverse pec deck', 3], ['Face pulls', 2], ['Pike push-ups', 1, 'reps']],
+  'Biceps & Forearms': [['Preacher curl machine', 3], ['Incline dumbbell curl', 3], ['Hammer curls', 3], ['Reverse curls', 2], ['Wrist curls', 2], ['Assisted chin-ups', 1, 'assisted']],
+  Triceps: [['Dumbbell skullcrushers', 3], ['Triceps extension machine', 3], ['Rope pushdown', 3], ['Diamond push-ups', 1, 'reps']],
+  'Back & Traps': [['Lat pulldown', 3], ['Chest-supported dumbbell row', 3], ['Seated cable row', 3], ['RDL', 3], ['Shrugs', 3], ['Reverse pec deck', 2], ['Assisted pull-ups', 1, 'assisted']],
+  Legs: [['Smith squat', 3], ['Seated leg curl', 3], ['Leg extension', 3], ['Lying leg curl', 2], ['Standing calf raise', 2], ['Seated calf raise', 2], ['Bodyweight squats', 1, 'reps']]
+};
+const AB_MACHINE = 'Ab crunch machine';
+function exByName(name, group, kind) {
+  let ex = DB.exercises.find((e) => e.name.toLowerCase() === name.toLowerCase());
+  if (!ex) { ex = { id: uid(), name, group, kind: kind || 'weights', start: [] }; DB.exercises.push(ex); }
+  return ex;
+}
+function seedRoutines() { // once; Settings keeps the flag, Erase everything clears it so the plan comes back
+  if (DB.settings.routineSeed) return false;
+  DB.routines = DB.routines || {};
+  Object.entries(ROUTINE_SEED).forEach(([day, list]) => { DB.routines[day] = list.map(([n, sets, kind]) => ({ id: exByName(n, day, kind).id, sets })); });
+  exByName(AB_MACHINE, 'Abs', 'weights');
+  DB.settings.routineSeed = 1;
+  return true;
+}
+const exKind = (ex) => (ex && (ex.kind === 'reps' || ex.kind === 'assisted') ? ex.kind : 'weights');
 const dayGroup = (t) => t; // which lift group a day shows
 function trainingOn(k) {
-  if (DB.training && DB.training[k]) return { type: DB.training[k] === 'Back & Abs' ? 'Back' : DB.training[k], set: true };
+  if (DB.training && DB.training[k]) return { type: DB.training[k], set: true };
   const ses = DB.sessions.filter((s) => s.date === k).map((s) => DB.exercises.find((e) => e.id === s.exId)).filter(Boolean);
-  const lift = ses.find((e) => !isBodyweight(e) && e.group !== 'Abs');
+  const lift = ses.find((e) => !isBodyweight(e) && DAY_TYPES.includes(e.group));
   if (lift) return { type: lift.group, set: false };
   if (ses.length) return { type: 'Abs', set: false };
   return { type: '', set: false };
 }
+// The lifts on a day: what you picked for it, or else that day type's routine.
+function routineOf(type) { return ((DB.routines || {})[type] || []).filter((r) => DB.exercises.some((e) => e.id === r.id)); }
+function dayListIds(k) { const own = (DB.dayLifts || {})[k]; return own ? own.slice() : routineOf(trainingOn(k).type).map((r) => r.id); }
+function routineSets(k, id) { const r = routineOf(trainingOn(k).type).find((x) => x.id === id); return r ? r.sets : null; }
 // Weighted lifts for the day: `groups` is one split group or a list of them.
 // Abs lifts here are the equipment ab moves (kind 'weights'); the bodyweight circuit has its own card.
 function liftsTable(k, groups) {
@@ -950,21 +980,27 @@ function liftsTable(k, groups) {
   const group = want[0] || '';
   const weighted = DB.exercises.filter((ex) => !isBodyweight(ex));
   // A day starts empty: it shows only the lifts picked for it, plus any logged on it.
-  const picked = new Set([...((DB.dayLifts || {})[k] || []), ...DB.sessions.filter((s) => s.date === k).map((s) => s.exId)]);
-  const show = weighted.filter((ex) => picked.has(ex.id));
+  const ids = [...new Set([...dayListIds(k), ...DB.sessions.filter((s) => s.date === k).map((s) => s.exId)])];
+  const picked = new Set(ids);
+  const show = ids.map((id) => weighted.find((ex) => ex.id === id)).filter(Boolean);
   const elsewhere = [];
-  groups = [...SPLIT, ...new Set(show.map((ex) => ex.group).filter((g) => !SPLIT.includes(g)))];
-  const rows = groups.map((g) => {
-    const list = show.filter((ex) => ex.group === g);
+  const rows = [show].map((list) => {
     if (!list.length) return '';
-    return `<tr class="sec"><td class="g"></td><td colspan="4">${esc(g)}</td></tr>` + list.map((ex) => {
+    return list.map((ex, xi) => {
+      const kind = exKind(ex), rs = routineSets(k, ex.id);
       const tw = targetWeights(ex, k);
       const last = lastSession(ex, k);
       const day = DB.sessions.find((s) => s.exId === ex.id && s.date === k);
-      let row = `<tr><td class="g"></td><td style="font-weight:600">${esc(ex.name)}</td>
-        <td class="mono">${day ? day.sets.map((x) => setText(x, false)).join(' / ') : '<span class="faint">—</span>'}</td>
-        <td>${!last && !tw.w.some((x) => num(x)) ? '<span class="mono faint">—</span><span class="unit">your first session sets the starting weights</span>' : `<span class="mono" style="font-weight:600">${tw.w.join(' / ')}</span><span class="unit">${last ? `last ${shortDay(last.date)}: ${last.sets.map((x) => setText(x, false)).join(' / ')} · ` : ''}${esc(tw.why)}</span>`}
-          ${toFailure(ex) ? '' : '<span class="rulechip">not to failure</span>'}</td>
+      const repsTot = (ss) => ss.reduce((a, x) => a + num(x.r), 0);
+      const todayTxt = !day ? '<span class="faint">—</span>' : kind === 'reps' ? `${day.sets.map((x) => x.r === '' ? '—' : x.r).join(' / ')} <span class="faint">= ${repsTot(day.sets)}</span>` : day.sets.map((x) => setText(x, false)).join(' / ');
+      const nextTxt = kind === 'reps'
+        ? (last ? `<span class="mono" style="font-weight:600">beat ${repsTot(last.sets)}</span><span class="unit">last ${shortDay(last.date)}: ${last.sets.map((x) => x.r).join(' / ')} · as many as you can</span>` : '<span class="mono faint">—</span><span class="unit">as many as you can, all workout</span>')
+        : !last && !tw.w.some((x) => num(x)) ? `<span class="mono faint">—</span><span class="unit">${kind === 'assisted' ? 'pick an assist where you get 8–12 reps' : 'your first session sets the starting weights'}</span>`
+        : `<span class="mono" style="font-weight:600">${tw.w.join(' / ')}</span><span class="unit">${last ? `last ${shortDay(last.date)}: ${last.sets.map((x) => setText(x, false)).join(' / ')} · ` : ''}${kind === 'assisted' ? 'assist lb · drop it a step once you hit 12 reps' : esc(tw.why)}</span>`;
+      let row = `<tr><td class="g">${xi + 1}</td><td style="font-weight:600">${esc(ex.name)}${rs ? ` <span class="faint small">${rs} set${rs === 1 ? '' : 's'}${kind === 'reps' || kind === 'assisted' ? '+' : ''}</span>` : ''}${kind === 'assisted' ? ' <span class="rulechip">assisted</span>' : ''}</td>
+        <td class="mono">${todayTxt}</td>
+        <td>${nextTxt}
+          ${toFailure(ex) || kind === 'reps' ? '' : '<span class="rulechip">not to failure</span>'}</td>
         <td class="c" style="white-space:nowrap"><button class="btn sm ${day ? '' : 'primary'}" data-a="logEx" data-id="${ex.id}">${day ? 'Edit' : 'Log'}</button> ${day ? '' : `<button class="icon-btn" data-a="unpickEx" data-id="${ex.id}" aria-label="Take ${esc(ex.name)} off ${k === todayKey() ? 'today' : shortDay(k)}" title="Take off this day">${ic('x', 13)}</button>`}<button class="icon-btn" data-a="exRuleOpen" data-id="${ex.id}" aria-expanded="${ui.ruleEx === ex.id}" aria-label="Change or remove ${esc(ex.name)}" title="Change or remove">${ic('dots', 14)}</button></td></tr>`;
       if (ui.ruleEx === ex.id) {
         row += `<tr class="chiprow"><td class="g"></td><td colspan="4"><div class="row-flex ruleedit">
@@ -975,13 +1011,13 @@ function liftsTable(k, groups) {
           <span style="flex:1"></span><button class="btn sm danger" data-a="exDelete" data-id="${ex.id}">Remove exercise</button></div></td></tr>`;
       }
       if (ui.logEx === ex.id) {
-        if (!ui.logSets) ui.logSets = day ? day.sets.map((x) => ({ ...x })) : tw.w.length ? tw.w.map((w) => ({ w, r: '' })) : [{ w: '', r: '' }, { w: '', r: '' }, { w: '', r: '' }];
+        if (!ui.logSets) { const n = rs || tw.w.length || 3; ui.logSets = day ? day.sets.map((x) => ({ ...x })) : Array.from({ length: n }, (_, i) => ({ w: kind === 'reps' ? 0 : (tw.w.length ? (tw.w[i] ?? tw.w[tw.w.length - 1]) : ''), r: '' })); }
         const sets = ui.logSets;
         const heads = sets.map((_, i) => `<th>Set ${i + 1}</th>`).join('');
         const wRow = sets.map((x, i) => `<td><input class="inp num" id="w${i}" value="${esc(x.w)}" inputmode="decimal" aria-label="Set ${i + 1} weight in lb"></td>`).join('');
         const rRow = sets.map((x, i) => `<td><input class="inp num" id="r${i}" value="${esc(x.r)}" placeholder="—" inputmode="numeric" aria-label="Set ${i + 1} reps"></td>`).join('');
         row += `<tr class="chiprow"><td class="g"></td><td colspan="4"><div class="liftedit">
-          <table class="setgrid"><tr><th></th>${heads}</tr><tr><th>Weight (lb)</th>${wRow}</tr><tr><th>Reps</th>${rRow}</tr></table>
+          <table class="setgrid"><tr><th></th>${heads}</tr>${kind === 'reps' ? '' : `<tr><th>${kind === 'assisted' ? 'Assist (lb)' : 'Weight (lb)'}</th>${wRow}</tr>`}<tr><th>Reps</th>${rRow}</tr></table>
           <div class="row-flex"><button class="btn sm" data-a="liftSet" data-d="1">${ic('plus', 12, 2.2)} Set</button>${sets.length > 1 ? '<button class="btn ghost sm" data-a="liftSet" data-d="-1">− Set</button>' : ''}<span style="flex:1"></span>${day ? `<button class="btn ghost sm danger" data-a="exClear" data-id="${ex.id}">Clear ${k === todayKey() ? 'today' : shortDay(k)}</button>` : ''}<button class="btn ghost sm" data-a="logEx" data-id="${ex.id}">Cancel</button><button class="btn primary sm" data-a="saveEx" data-id="${ex.id}">Save</button></div>
         </div></td></tr>`;
       }
@@ -1003,7 +1039,7 @@ function liftsTable(k, groups) {
     <select class="sel" id="exGroup" aria-label="Which day it belongs to">${SPLIT.filter((g) => g !== 'Abs').map((g) => `<option ${g === group ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="Abs|weights" ${group === 'Abs' ? 'selected' : ''}>Abs (weights)</option></select>
     <button class="btn" data-a="addEx">Save &amp; add</button></div></div>`;
 }
-function pickForDay(id) { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; const l = DB.dayLifts[k] || (DB.dayLifts[k] = []); if (!l.includes(id)) l.push(id); }
+function pickForDay(id) { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; const l = DB.dayLifts[k] || (DB.dayLifts[k] = dayListIds(k)); if (!l.includes(id)) l.push(id); }
 // Estimated calories a workout burns, on top of the resting day. Sets are taken to failure unless marked otherwise:
 // - lifts: vigorous weight training, MET 6 (MET 3.5 for sets not to failure), about 3 min per set including rest;
 // - ab circuit: calisthenics at the effort logged for it (hard MET 8, moderate 3.8, easy 2.8), timed from the work (about 2 s a rep; reps per side are quick touches, about 1 s each; plus held seconds).
@@ -1077,17 +1113,23 @@ function workoutsSection(k) {
   const tr = trainingOn(k);
   // Ab day: the bodyweight circuit, then the equipment ab moves (weighted Abs lifts) when there are any.
   const hasAbLifts = DB.exercises.some((e) => e.group === 'Abs' && !isBodyweight(e));
-  const seg = `<div class="seg daytype" role="group" aria-label="Training for ${shortDay(k)}">${DAY_TYPES.map((t) => `<button class="${tr.type === t ? 'on' : ''}" data-a="setTrain" data-t="${esc(t)}" aria-pressed="${tr.type === t}">${t === 'Abs' ? 'Ab day' : t === 'Rest' ? 'Rest day' : esc(t)}</button>`).join('')}</div>`;
+  const seg = `<div class="seg daytype" role="group" aria-label="Training for ${shortDay(k)}">${DAY_TYPES.map((t) => `<button class="${tr.type === t ? 'on' : ''}" data-a="setTrain" data-t="${esc(t)}" aria-pressed="${tr.type === t}">${t === 'Rest' ? 'Rest day' : esc(t)}</button>`).join('')}</div>`;
   let body;
   if (tr.type === 'Rest') body = `<div class="restcard"><span class="ttl">Rest day</span><span class="muted">Nothing to log. Recovery is part of the plan.</span></div>`;
   else if (tr.type === 'Abs') body = abCircuit(k) + (hasAbLifts ? `<div style="margin-top:14px">${liftsTable(k, ['Abs'])}</div>` : '');
   else if (tr.type) body = liftsTable(k, dayGroup(tr.type));
-  else body = `<div class="restcard"><span class="ttl">What was ${k === todayKey() ? 'today' : DOW[parseKey(k).getDay()]}?</span><span class="muted">Pick the day above: a split day shows its lifts, Ab day shows the circuit, Rest day logs a rest.</span></div>`;
+  else body = `<div class="restcard"><span class="ttl">What are you training ${k === todayKey() ? 'today' : 'on ' + DOW[parseKey(k).getDay()]}?</span><span class="muted">Pick the day above and its exercises appear, with the sets ready. You fill in the weights.</span></div>`;
+  const abEx = DB.exercises.find((e) => e.name === AB_MACHINE), abOn = abEx && dayListIds(k).includes(abEx.id);
+  const extras = tr.type === 'Rest' ? '' : `<div class="wextra"><span class="tk">Add to ${k === todayKey() ? 'today' : shortDay(k)}</span>
+    <button class="btn sm ${abOn ? 'on' : ''}" data-a="addAbMachine" ${abOn ? 'disabled' : ''}>${abOn ? ic('check', 12, 2.6) : ic('plus', 12, 2.4)} Ab machine</button>
+    <button class="btn sm" data-a="addCardio" data-k="treadmill">${ic('plus', 12, 2.4)} Treadmill</button>
+    <button class="btn sm" data-a="addCardio" data-k="bike">${ic('plus', 12, 2.4)} Bike</button></div>`;
+  if (abMoves().length) body += `<div style="margin-top:14px">${abCircuit(k)}</div>`;
   const wb = workoutBurn(k);
   const ck = cardioOn(k).reduce((a, c) => a + cardioKcal(c), 0), tot = wb.kcal + ck, fill = baseBurn() + tot;
   const burnLine = tot ? `<div class="burnline"><span class="mono big">~${tot}</span> kcal from ${wb.kcal && ck ? 'the workout + cardio' : wb.kcal ? 'this workout' : 'cardio'} <span class="muted">· ${[wb.liftSets ? `${wb.liftSets} set${wb.liftSets === 1 ? '' : 's'} to failure` : '', wb.easySets ? `${wb.easySets} not to failure` : '', wb.abMin ? `${wb.abMin} min of circuit work` : '', ck && wb.kcal ? `${ck} from cardio` : ''].filter(Boolean).join(' + ')} · estimate</span>${DB.burns[k] !== fill ? `<button class="btn sm" data-a="burnFill" data-v="${fill}" title="Resting day ${baseBurn()} + ${tot}">Set Burned to ${fill.toLocaleString('en-US')}</button>` : '<span class="small faint">· Burned is up to date</span>'}</div>` : '';
-  return `<div class="section"><div class="section-head"><h2 class="h2">Workout</h2><span class="hint">Pick the day, then add the lifts you're doing from your saved list (or type a new one, it's saved for next time). Tap Log; weights only change when you change them. ⋯ renames or removes a lift.</span></div>
-  ${seg}${burnLine}${body}${cardioCard(k)}</div>`;
+  return `<div class="section"><div class="section-head"><h2 class="h2">Workout</h2><span class="hint">Pick the day and its exercises appear. Tap Log for each; you set the weights, and they only change when you change them. ⋯ renames or removes a lift.</span></div>
+  ${seg}${extras}${burnLine}${body}${cardioCard(k)}</div>`;
 }
 
 VIEWS.health = () => {
@@ -2063,10 +2105,10 @@ const A = {
   },
   eraseAll: () => {
     if (!confirm('Erase everything in Wellness? Plans, days, food, workouts, money, trades and dashboards are deleted here and on the sync server. This can’t be undone.')) return;
-    const settings = DB.settings;
+    const settings = { ...DB.settings }; delete settings.routineSeed;
     DB = Object.assign(defaults(), { settings, plans: [], choiceLists: [], foodLibrary: [], cards: [], dashboards: [] });
     try { localStorage.removeItem('wellness-focus'); localStorage.removeItem('wellness-review'); } catch {}
-    ui.date = todayKey(); ui.hDate = todayKey(); ui.planId = null; drafts.clear();
+    ui.date = todayKey(); ui.hDate = todayKey(); ui.planId = null; drafts.clear(); seedRoutines();
     save(); render(); toast('Everything erased');
   },
   clearFoodLib: () => {
@@ -2079,7 +2121,7 @@ const A = {
     A.export(); DB.exercises = []; DB.sessions = []; DB.dayLifts = {}; ui.logEx = null; ui.logSets = null; ui.ab = null; save(); render(); toast('Exercise list cleared');
   },
   pickEx: () => { const id = $('#pickEx') && $('#pickEx').value; if (!id) return; pickForDay(id); save(); render(); },
-  unpickEx: (el) => { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; DB.dayLifts[k] = (DB.dayLifts[k] || []).filter((x) => x !== el.dataset.id); if (!DB.dayLifts[k].length) delete DB.dayLifts[k]; save(); render(); },
+  unpickEx: (el) => { const k = ui.hDate; DB.dayLifts = DB.dayLifts || {}; DB.dayLifts[k] = dayListIds(k).filter((x) => x !== el.dataset.id); save(); render(); },
   clearHist: () => {
     const nf = DB.foods.length, ns = DB.sessions.length;
     if (!confirm(`Delete ALL logged food (${nf} entries) and ALL workout sessions (${ns}) from every date?\n\nYour food library, your exercise list, calories burned, cardio, money and plans are kept.\nA backup file is downloaded first. This can't be undone in the app.`)) return;
@@ -2117,6 +2159,7 @@ const A = {
     const k = ui.hDate, t = el.dataset.t;
     DB.training = DB.training || {};
     if (DB.training[k] === t) delete DB.training[k]; else DB.training[k] = t;
+    if (DB.dayLifts && DB.dayLifts[k] && !DB.sessions.some((s) => s.date === k)) delete DB.dayLifts[k]; // the new day type brings its own list
     ui.ab = null; ui.logEx = null; ui.logSets = null; save(); render();
   },
   hGo: (el) => { ui.hDate = el.dataset.k; ui.ab = null; ui.logEx = null; render(); },
@@ -2224,6 +2267,8 @@ const A = {
   export: () => { const blob = new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `wellness-${todayKey()}.json`; a.click(); }
 };
 
+A.addAbMachine = () => { const ex = exByName(AB_MACHINE, 'Abs', 'weights'); pickForDay(ex.id); save(); render(); toast('Ab machine added'); };
+A.addCardio = (el) => { ui.ckind = el.dataset.k; render(); const f = $('#cMin'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } };
 const C = {
   abEffort: (el) => { if (ui.ab) ui.ab.effort = el.value; },
   abUnit: (el) => { if (ui.ab) { ui.ab.units[el.dataset.id] = el.value; render(); } },
@@ -2948,6 +2993,7 @@ if (window.api && window.api.onUpdateReady) window.api.onUpdateReady((r) => {
   if (saved && JSON.stringify(DB) !== before) save();
   if (!saved) save();
   if (runPay() | runRecurring()) save();
+  if (seedRoutines()) save();
   applyBg(); applyTheme();
   render();
   Sync.pull();

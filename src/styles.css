@@ -908,3 +908,6 @@ tr.off{opacity:.55}
 
 .flib .inp.cell{background:transparent;border-color:transparent;box-shadow:none}
 .flib .inp.cell:hover,.flib .inp.cell:focus{background:var(--g-inner);border-color:var(--line2)}
+.wextra{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 12px}
+.wextra .btn{border-radius:999px;display:inline-flex;align-items:center;gap:5px}
+.wextra .btn.on{background:var(--acc);color:var(--onAcc);border-color:var(--acc);opacity:1}
