@@ -65,6 +65,7 @@ const ICON = {
   auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
   cloud: '<path d="M17.5 19H7a5 5 0 1 1 1.2-9.9A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19z"/>',
   food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 0-3 2.5-3 6s1.4 4 3 4v8"/>',
+  checklist: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>',
   workout: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
   dollar: '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
 };
@@ -353,9 +354,9 @@ setInterval(() => {
 }, 60 * 1000);
 
 // ---------- shell ----------
-const NAV = [['today', 'Today'], ['week', 'Week'], ['plans', 'Plans'], ['log', 'Log'], ['health', 'Food'], ['workout', 'Workout'], ['spending', 'Money'], ['summary', 'Dashboard'], ['settings', 'Settings']];
+const NAV = [['today', 'Today'], ['week', 'Week'], ['plans', 'Plans'], ['log', 'Log'], ['health', 'Food'], ['workout', 'Workout'], ['checklist', 'Checklist'], ['spending', 'Money'], ['summary', 'Dashboard'], ['settings', 'Settings']];
 // ---------- glass shell: docks, top bar, theme, quick actions ----------
-const NAV_DESC = { today: 'Your plan for the day, live', week: 'The week at a glance', plans: 'Day templates and blocks', log: 'Every day, scored', health: 'Food, calories left, protein, water, weight', workout: 'Lifts, ab circuit and cardio', spending: 'Spending and income, net and savings rate', summary: 'Build-your-own dashboards', settings: 'Goals, sync and updates' };
+const NAV_DESC = { today: 'Your plan for the day, live', week: 'The week at a glance', plans: 'Day templates and blocks', log: 'Every day, scored', health: 'Food, calories left, protein, water, weight', workout: 'Lifts, ab machine and cardio', checklist: 'Brush, bath, skincare, creatine… tick them off', spending: 'Spending and income, net and savings rate', summary: 'Build-your-own dashboards', settings: 'Goals, sync and updates' };
 function dockHTML(side) {
   return `<span class="dind" aria-hidden="true"></span>` + NAV.map(([k, l]) => `<button class="dk ${ui.view === k ? 'on' : ''}" data-a="go" data-v="${k}" ${ui.view === k ? 'aria-current="page"' : ''} aria-label="${l}">${ic(k === 'health' ? 'food' : k, 17)}${side ? `<span class="dtip">${l}</span>` : `<span class="dtx">${l}</span>`}</button>`).join('');
 }
@@ -959,6 +960,52 @@ function seedRoutines() { // once; Settings keeps the flag, Erase everything cle
   DB.settings.routineSeed = 1;
   return true;
 }
+// ---------- daily checklist (v42) ----------
+// DB.checklist [{ id, name, times: 1|2, days: 'all'|'workout' }], DB.checks { date: { id: times ticked } }.
+// Two-a-day items (brush teeth) get a morning and a night tick. 'workout' items count only on days with a training day picked.
+const CHECK_SEED = [['Brush teeth', 2, 'all'], ['Take a bath', 1, 'all'], ['Skincare: morning', 1, 'all'], ['Skincare: night', 1, 'all'], ['Creatine', 1, 'workout']];
+function seedChecklist() {
+  if (DB.settings.checkSeed) return false;
+  DB.checklist = CHECK_SEED.map(([name, times, days]) => ({ id: uid(), name, times, days }));
+  DB.settings.checkSeed = 1; return true;
+}
+const isWorkoutDay = (k) => { const t = trainingOn(k).type; return !!t && t !== 'Rest'; };
+function checksOn(k) {
+  const w = isWorkoutDay(k), got = (DB.checks || {})[k] || {};
+  return (DB.checklist || []).map((c) => ({ ...c, n: Math.min(got[c.id] || 0, c.times), due: c.days !== 'workout' || w || !!got[c.id] }));
+}
+function checkRow(c, big) {
+  return `<div class="ckrow ${c.due ? '' : 'off'} ${c.n >= c.times ? 'done' : ''}"><span class="ckn">${esc(c.name)}${c.days === 'workout' ? `<small>${c.due ? 'workout day' : 'only on workout days'}</small>` : ''}</span>
+    <span class="ckbs">${Array.from({ length: c.times }, (_, i) => `<button class="ckb ${i < c.n ? 'on' : ''}" data-a="chk" data-id="${c.id}" data-n="${i + 1}" aria-pressed="${i < c.n}" aria-label="${esc(c.name)}${c.times === 2 ? (i ? ' at night' : ' in the morning') : ''}">${c.times === 2 ? `<em>${i ? 'PM' : 'AM'}</em>` : ''}${i < c.n ? ic('check', big ? 16 : 13, 3) : ''}</button>`).join('')}</span></div>`;
+}
+function checkStreak(c) { // days in a row fully done; today counts once done, workout-only items skip days they weren't due
+  const tk = todayKey(); let k = tk, n = 0, guard = 0;
+  const full = (d) => (((DB.checks || {})[d] || {})[c.id] || 0) >= c.times;
+  if (!full(tk)) k = addDays(tk, -1);
+  while (guard++ < 400) { if (c.days === 'workout' && !isWorkoutDay(k) && !full(k)) { k = addDays(k, -1); continue; } if (!full(k)) break; n++; k = addDays(k, -1); }
+  return n;
+}
+VIEWS.checklist = () => {
+  const k = ui.kDate || todayKey(), tk = todayKey(), isToday = k === tk;
+  const list = checksOn(k), due = list.filter((c) => c.due), done = due.reduce((a, c) => a + c.n, 0), total = due.reduce((a, c) => a + c.times, 0);
+  const C = 289, off = (C * (1 - (total ? done / total : 0))).toFixed(1);
+  const main = `<div class="tcard ckmain"><div class="row-flex" style="justify-content:space-between"><h1 class="th1">${isToday ? 'Today' : shortDay(k)}</h1><span class="tsub">${done} of ${total} done</span></div>
+    <div class="tbar"><i style="width:${pct(done, total)}%"></i></div>
+    ${list.map((c) => checkRow(c, true)).join('') || '<div class="tsub">Nothing on your list yet. Add the first thing on the right.</div>'}</div>`;
+  const days = Array.from({ length: 14 }, (_, i) => addDays(tk, i - 13));
+  const hist = `<div class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Last 14 days</h2><span class="tsub">full = all done · half = some</span></div>
+    <div class="ckhist"><span></span>${days.map((d) => `<span class="ckd ${d === tk ? 'td' : ''}">${DOW[parseKey(d).getDay()][0]}<b>${+d.slice(8)}</b></span>`).join('')}<span class="cks">streak</span>
+    ${(DB.checklist || []).map((c) => `<span class="ckl">${esc(c.name)}</span>${days.map((d) => { const n = Math.min((((DB.checks || {})[d] || {})[c.id] || 0), c.times), notDue = c.days === 'workout' && !isWorkoutDay(d) && !n;
+      return `<button class="ckc ${notDue ? 'nd' : n >= c.times ? 'full' : n ? 'half' : ''}" data-a="kGo" data-k="${d}" title="${shortDay(d)} · ${notDue ? 'not a workout day' : n + ' of ' + c.times}"></button>`; }).join('')}<b class="cks">${checkStreak(c)}</b>`).join('')}</div></div>`;
+  const edit = `<div class="tcard"><h2 class="th2">Your list</h2><div class="tsub">Add anything you want to do for yourself. Twice-a-day items get a morning and a night tick.</div>
+    ${(DB.checklist || []).map((c, i, L) => `<div class="ckedit"><input class="inp" value="${esc(c.name)}" data-c="chkSet" data-id="${c.id}" data-f="name" aria-label="Item name">
+      <select class="sel" data-c="chkSet" data-id="${c.id}" data-f="times" aria-label="Times a day"><option value="1" ${c.times === 1 ? 'selected' : ''}>Once a day</option><option value="2" ${c.times === 2 ? 'selected' : ''}>Twice a day</option></select>
+      <select class="sel" data-c="chkSet" data-id="${c.id}" data-f="days" aria-label="Which days"><option value="all" ${c.days !== 'workout' ? 'selected' : ''}>Every day</option><option value="workout" ${c.days === 'workout' ? 'selected' : ''}>Workout days</option></select>
+      <span class="row-flex" style="gap:2px;flex-wrap:nowrap"><button class="icon-btn" data-a="chkMove" data-id="${c.id}" data-d="-1" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn" data-a="chkMove" data-id="${c.id}" data-d="1" aria-label="Move down" ${i < L.length - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn" data-a="chkDel" data-id="${c.id}" aria-label="Remove ${esc(c.name)}">${ic('x', 12)}</button></span></div>`).join('')}
+    <div class="row-flex ckadd"><input class="inp" id="chkNew" placeholder="New item, e.g. Floss, Read 20 pages" style="flex:1"><button class="btn primary sm" data-a="chkAdd">Add</button></div></div>`;
+  return `<div class="whead2"><div><span class="tk">Checklist</span><h1 class="th1 big">${isToday ? 'Today' : DOW[parseKey(k).getDay()]}, ${longDate(k)}</h1></div>${dateNav('kNav', isToday ? 'Today' : 'Go to today')}</div>
+  <div class="ckpage"><div class="tcol">${main}</div><div class="tcol">${hist}${edit}</div></div>`;
+};
 const exKind = (ex) => (ex && (ex.kind === 'reps' || ex.kind === 'assisted') ? ex.kind : 'weights');
 const dayGroup = (t) => t; // which lift group a day shows
 function trainingOn(k) {
@@ -2105,10 +2152,10 @@ const A = {
   },
   eraseAll: () => {
     if (!confirm('Erase everything in Wellness? Plans, days, food, workouts, money, trades and dashboards are deleted here and on the sync server. This can’t be undone.')) return;
-    const settings = { ...DB.settings }; delete settings.routineSeed;
+    const settings = { ...DB.settings }; delete settings.routineSeed; delete settings.checkSeed;
     DB = Object.assign(defaults(), { settings, plans: [], choiceLists: [], foodLibrary: [], cards: [], dashboards: [] });
     try { localStorage.removeItem('wellness-focus'); localStorage.removeItem('wellness-review'); } catch {}
-    ui.date = todayKey(); ui.hDate = todayKey(); ui.planId = null; drafts.clear(); seedRoutines();
+    ui.date = todayKey(); ui.hDate = todayKey(); ui.planId = null; drafts.clear(); seedRoutines(); seedChecklist();
     save(); render(); toast('Everything erased');
   },
   clearFoodLib: () => {
@@ -2267,9 +2314,21 @@ const A = {
   export: () => { const blob = new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `wellness-${todayKey()}.json`; a.click(); }
 };
 
+A.kNav = (el) => { const d = +el.dataset.d; ui.kDate = d === 0 ? todayKey() : addDays(ui.kDate || todayKey(), d); render(); };
+A.kGo = (el) => { ui.kDate = el.dataset.k; render(); };
+A.chkMove = (el) => { const L = DB.checklist || [], i = L.findIndex((c) => c.id === el.dataset.id), j = i + +el.dataset.d; if (i < 0 || j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; save(); render(); };
+A.chk = (el) => {
+  const k = ui.kDate || todayKey(), id = el.dataset.id, n = +el.dataset.n; DB.checks = DB.checks || {};
+  const d = DB.checks[k] || (DB.checks[k] = {}), cur = d[id] || 0, v = n === cur ? n - 1 : n;
+  if (v > 0) d[id] = v; else delete d[id]; if (!Object.keys(d).length) delete DB.checks[k];
+  save(); render();
+};
+A.chkAdd = () => { const f = $('#chkNew'), n = f && f.value.trim(); if (!n) { if (f) f.focus(); return; } DB.checklist = DB.checklist || []; DB.checklist.push({ id: uid(), name: n, times: 1, days: 'all' }); save(); render(); const g = $('#chkNew'); if (g) g.focus(); };
+A.chkDel = (el) => { DB.checklist = (DB.checklist || []).filter((c) => c.id !== el.dataset.id); save(); render(); };
 A.addAbMachine = () => { const ex = exByName(AB_MACHINE, 'Abs', 'weights'); pickForDay(ex.id); save(); render(); toast('Ab machine added'); };
 A.addCardio = (el) => { ui.ckind = el.dataset.k; render(); const f = $('#cMin'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } };
 const C = {
+  chkSet: (el) => { const c = (DB.checklist || []).find((x) => x.id === el.dataset.id); if (!c) return; const f = el.dataset.f; if (f === 'name') { if (!el.value.trim()) return; c.name = el.value.trim(); } else if (f === 'times') c.times = +el.value; else c.days = el.value; save(); render(); },
   abEffort: (el) => { if (ui.ab) ui.ab.effort = el.value; },
   abUnit: (el) => { if (ui.ab) { ui.ab.units[el.dataset.id] = el.value; render(); } },
   exGroup: (el) => { const w = $('#exWts'); if (w) w.style.display = el.value === 'Abs' ? 'none' : ''; },
@@ -2703,7 +2762,7 @@ Object.assign(I, {
   },
   libQ: (el) => { const q = el.value.trim().toLowerCase(); document.querySelectorAll('.flib tr[data-n]').forEach((r) => { r.hidden = !!q && !r.dataset.n.includes(q); }); }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'fq') { e.preventDefault(); A.fQuick(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'fq') { e.preventDefault(); A.fQuick(); } if (e.key === 'Enter' && e.target && e.target.id === 'chkNew') { e.preventDefault(); A.chkAdd(); } });
 
 // ===================== MONEY (v40) =====================
 // Tabs: Overview (safe to spend, budgets, next 30 days, calendar, goals, owed, tags, charts) · Transactions ·
@@ -2993,7 +3052,7 @@ if (window.api && window.api.onUpdateReady) window.api.onUpdateReady((r) => {
   if (saved && JSON.stringify(DB) !== before) save();
   if (!saved) save();
   if (runPay() | runRecurring()) save();
-  if (seedRoutines()) save();
+  if (seedRoutines() | seedChecklist()) save();
   applyBg(); applyTheme();
   render();
   Sync.pull();
