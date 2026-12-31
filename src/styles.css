@@ -944,15 +944,13 @@ tr.off{opacity:.55}
 .ckwd .tsub{margin-left:6px}
 @media (max-width:1100px){.ckpage{grid-template-columns:1fr}}
 
-/* 2027 vision board (v44) */
-.vboard{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:1.3fr 1fr 1fr;gap:14px;max-width:1216px;margin:0 auto;height:calc(100vh - var(--vb-off,215px));min-height:480px}
-.vboard .vcard{aspect-ratio:auto!important;height:100%;min-height:0}
-.vcard{margin:0;border:1px solid var(--g-rim);border-radius:24px;overflow:hidden;box-shadow:0 10px 30px rgb(var(--g-shadow)/18%)}
+/* 2027 vision board (v44, v46): each picture keeps its own shape (nothing is cropped); the board's width is
+   capped so all three rows fit the window height. Rows add up to about 0.646 of the width, plus gaps. */
+.vboard{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;margin:0 auto;width:min(100%,1216px,calc((100vh - 222px) * 1.548))}
+.vcard{margin:0;border:1px solid var(--g-rim);border-radius:22px;overflow:hidden;box-shadow:0 10px 30px rgb(var(--g-shadow)/18%)}
 .vcard>svg{display:block;width:100%;height:100%}
 .vbig{grid-column:span 6}.vsm{grid-column:span 4}.vxs{grid-column:span 3}
-@media (max-width:1100px){.vsm,.vxs{grid-column:span 6}}
-@media (max-width:760px){.vbig,.vsm,.vxs{grid-column:span 12}.vboard{height:auto;grid-template-rows:none}.vboard .vcard{aspect-ratio:16/10!important;height:auto}}
-@media (min-width:761px) and (max-width:1100px){.vboard{height:auto;grid-template-rows:none}.vboard .vcard{aspect-ratio:16/10!important;height:auto}}
+@media (max-width:760px){.vbig,.vsm,.vxs{grid-column:span 12}.vboard{width:100%}}
 .vcard{position:relative}
 .vdone{position:absolute;right:12px;bottom:12px;height:34px;min-width:34px;padding:0 10px;border-radius:999px;border:1.5px solid rgb(255 255 255/80%);background:rgb(13 43 56/38%);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:12.5px;font-weight:700}
 .vdone svg{opacity:.55}.vdone:hover svg{opacity:1}
