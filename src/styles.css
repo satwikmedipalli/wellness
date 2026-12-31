@@ -937,4 +937,9 @@ tr.off{opacity:.55}
 .cks{text-align:center;font-size:12px}span.cks{font-size:10px;font-weight:700;color:var(--ink3)}
 .ckedit{grid-template-columns:minmax(0,1fr) 120px 128px auto}.ckedit>.inp{grid-column:auto}
 .ckadd{flex-wrap:nowrap;padding-top:8px;border-top:1px solid var(--line)}
+.ckwd{grid-column:1 / -1;display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.ckwdb{min-width:34px;height:28px;border-radius:9px;border:1.5px solid var(--line2);background:var(--g-inner);color:var(--ink2);font-size:11.5px;font-weight:700;cursor:pointer;padding:0 6px}
+.ckwdb.on{background:var(--acc);border-color:var(--acc);color:var(--onAcc)}
+.ckwdb:hover{border-color:var(--acc)}
+.ckwd .tsub{margin-left:6px}
 @media (max-width:1100px){.ckpage{grid-template-columns:1fr}}
