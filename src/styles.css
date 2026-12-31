@@ -943,3 +943,11 @@ tr.off{opacity:.55}
 .ckwdb:hover{border-color:var(--acc)}
 .ckwd .tsub{margin-left:6px}
 @media (max-width:1100px){.ckpage{grid-template-columns:1fr}}
+
+/* 2027 vision board (v44) */
+.vboard{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px;max-width:1216px;margin:0 auto}
+.vcard{margin:0;border:1px solid var(--g-rim);border-radius:24px;overflow:hidden;box-shadow:0 10px 30px rgb(var(--g-shadow)/18%)}
+.vcard svg{display:block;width:100%;height:100%}
+.vbig{grid-column:span 6}.vsm{grid-column:span 4}.vxs{grid-column:span 3}
+@media (max-width:1100px){.vsm,.vxs{grid-column:span 6}}
+@media (max-width:760px){.vbig,.vsm,.vxs{grid-column:span 12}}
