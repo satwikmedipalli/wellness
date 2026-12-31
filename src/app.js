@@ -961,7 +961,8 @@ function seedRoutines() { // once; Settings keeps the flag, Erase everything cle
   return true;
 }
 // ---------- daily checklist (v42) ----------
-// DB.checklist [{ id, name, times: 1|2, days: 'all'|'workout' }], DB.checks { date: { id: times ticked } }.
+// DB.checklist [{ id, name, times: 1|2, days: 'all'|'workout'|'week', wdays: [0-6] }], DB.checks { date: { id: times ticked } }.
+// 'week' items are due only on the weekdays you pick (wdays, 0 = Sunday), e.g. Nizoral on Mon and Thu.
 // Two-a-day items (brush teeth) get a morning and a night tick. 'workout' items count only on days with a training day picked.
 const CHECK_SEED = [['Brush teeth', 2, 'all'], ['Take a bath', 1, 'all'], ['Skincare: morning', 1, 'all'], ['Skincare: night', 1, 'all'], ['Creatine', 1, 'workout']];
 function seedChecklist() {
@@ -970,19 +971,34 @@ function seedChecklist() {
   DB.settings.checkSeed = 1; return true;
 }
 const isWorkoutDay = (k) => { const t = trainingOn(k).type; return !!t && t !== 'Rest'; };
+const WD_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon first
+const wdaysOf = (c) => (Array.isArray(c.wdays) ? c.wdays : []);
+function dueOn(c, k) { // is this item scheduled for day k (ignoring ticks)?
+  if (c.days === 'workout') return isWorkoutDay(k);
+  if (c.days === 'week') return wdaysOf(c).includes(parseKey(k).getDay());
+  return true;
+}
+function wdLabel(c) {
+  const w = WD_ORDER.filter((d) => wdaysOf(c).includes(d));
+  if (!w.length) return 'no days picked';
+  if (w.length === 7) return 'every day';
+  const n = w.map((d) => DOW[d].slice(0, 3));
+  return n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1];
+}
+const dueNote = (c, due) => c.days === 'workout' ? (due ? 'workout day' : 'only on workout days') : c.days === 'week' ? (due ? wdLabel(c) : 'only ' + wdLabel(c)) : '';
 function checksOn(k) {
-  const w = isWorkoutDay(k), got = (DB.checks || {})[k] || {};
-  return (DB.checklist || []).map((c) => ({ ...c, n: Math.min(got[c.id] || 0, c.times), due: c.days !== 'workout' || w || !!got[c.id] }));
+  const got = (DB.checks || {})[k] || {};
+  return (DB.checklist || []).map((c) => ({ ...c, n: Math.min(got[c.id] || 0, c.times), due: dueOn(c, k) || !!got[c.id] }));
 }
 function checkRow(c, big) {
-  return `<div class="ckrow ${c.due ? '' : 'off'} ${c.n >= c.times ? 'done' : ''}"><span class="ckn">${esc(c.name)}${c.days === 'workout' ? `<small>${c.due ? 'workout day' : 'only on workout days'}</small>` : ''}</span>
+  return `<div class="ckrow ${c.due ? '' : 'off'} ${c.n >= c.times ? 'done' : ''}"><span class="ckn">${esc(c.name)}${dueNote(c, c.due) ? `<small>${esc(dueNote(c, c.due))}</small>` : ''}</span>
     <span class="ckbs">${Array.from({ length: c.times }, (_, i) => `<button class="ckb ${i < c.n ? 'on' : ''}" data-a="chk" data-id="${c.id}" data-n="${i + 1}" aria-pressed="${i < c.n}" aria-label="${esc(c.name)}${c.times === 2 ? (i ? ' at night' : ' in the morning') : ''}">${c.times === 2 ? `<em>${i ? 'PM' : 'AM'}</em>` : ''}${i < c.n ? ic('check', big ? 16 : 13, 3) : ''}</button>`).join('')}</span></div>`;
 }
-function checkStreak(c) { // days in a row fully done; today counts once done, workout-only items skip days they weren't due
+function checkStreak(c) { // days in a row fully done; today counts once done, items skip days they weren't due
   const tk = todayKey(); let k = tk, n = 0, guard = 0;
   const full = (d) => (((DB.checks || {})[d] || {})[c.id] || 0) >= c.times;
   if (!full(tk)) k = addDays(tk, -1);
-  while (guard++ < 400) { if (c.days === 'workout' && !isWorkoutDay(k) && !full(k)) { k = addDays(k, -1); continue; } if (!full(k)) break; n++; k = addDays(k, -1); }
+  while (guard++ < 400) { if (!dueOn(c, k) && !full(k)) { k = addDays(k, -1); continue; } if (!full(k)) break; n++; k = addDays(k, -1); }
   return n;
 }
 VIEWS.checklist = () => {
@@ -995,13 +1011,14 @@ VIEWS.checklist = () => {
   const days = Array.from({ length: 14 }, (_, i) => addDays(tk, i - 13));
   const hist = `<div class="tcard"><div class="row-flex" style="justify-content:space-between"><h2 class="th2">Last 14 days</h2><span class="tsub">full = all done · half = some</span></div>
     <div class="ckhist"><span></span>${days.map((d) => `<span class="ckd ${d === tk ? 'td' : ''}">${DOW[parseKey(d).getDay()][0]}<b>${+d.slice(8)}</b></span>`).join('')}<span class="cks">streak</span>
-    ${(DB.checklist || []).map((c) => `<span class="ckl">${esc(c.name)}</span>${days.map((d) => { const n = Math.min((((DB.checks || {})[d] || {})[c.id] || 0), c.times), notDue = c.days === 'workout' && !isWorkoutDay(d) && !n;
-      return `<button class="ckc ${notDue ? 'nd' : n >= c.times ? 'full' : n ? 'half' : ''}" data-a="kGo" data-k="${d}" title="${shortDay(d)} · ${notDue ? 'not a workout day' : n + ' of ' + c.times}"></button>`; }).join('')}<b class="cks">${checkStreak(c)}</b>`).join('')}</div></div>`;
-  const edit = `<div class="tcard"><h2 class="th2">Your list</h2><div class="tsub">Add anything you want to do for yourself. Twice-a-day items get a morning and a night tick.</div>
+    ${(DB.checklist || []).map((c) => `<span class="ckl">${esc(c.name)}</span>${days.map((d) => { const n = Math.min((((DB.checks || {})[d] || {})[c.id] || 0), c.times), notDue = !dueOn(c, d) && !n;
+      return `<button class="ckc ${notDue ? 'nd' : n >= c.times ? 'full' : n ? 'half' : ''}" data-a="kGo" data-k="${d}" title="${shortDay(d)} · ${notDue ? 'not scheduled' : n + ' of ' + c.times}"></button>`; }).join('')}<b class="cks">${checkStreak(c)}</b>`).join('')}</div></div>`;
+  const edit = `<div class="tcard"><h2 class="th2">Your list</h2><div class="tsub">Add anything you want to do for yourself. Twice-a-day items get a morning and a night tick. Pick “Days I pick” for things like Nizoral on Mon and Thu.</div>
     ${(DB.checklist || []).map((c, i, L) => `<div class="ckedit"><input class="inp" value="${esc(c.name)}" data-c="chkSet" data-id="${c.id}" data-f="name" aria-label="Item name">
       <select class="sel" data-c="chkSet" data-id="${c.id}" data-f="times" aria-label="Times a day"><option value="1" ${c.times === 1 ? 'selected' : ''}>Once a day</option><option value="2" ${c.times === 2 ? 'selected' : ''}>Twice a day</option></select>
-      <select class="sel" data-c="chkSet" data-id="${c.id}" data-f="days" aria-label="Which days"><option value="all" ${c.days !== 'workout' ? 'selected' : ''}>Every day</option><option value="workout" ${c.days === 'workout' ? 'selected' : ''}>Workout days</option></select>
-      <span class="row-flex" style="gap:2px;flex-wrap:nowrap"><button class="icon-btn" data-a="chkMove" data-id="${c.id}" data-d="-1" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn" data-a="chkMove" data-id="${c.id}" data-d="1" aria-label="Move down" ${i < L.length - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn" data-a="chkDel" data-id="${c.id}" aria-label="Remove ${esc(c.name)}">${ic('x', 12)}</button></span></div>`).join('')}
+      <select class="sel" data-c="chkSet" data-id="${c.id}" data-f="days" aria-label="Which days"><option value="all" ${c.days !== 'workout' && c.days !== 'week' ? 'selected' : ''}>Every day</option><option value="workout" ${c.days === 'workout' ? 'selected' : ''}>Workout days</option><option value="week" ${c.days === 'week' ? 'selected' : ''}>Days I pick</option></select>
+      <span class="row-flex" style="gap:2px;flex-wrap:nowrap"><button class="icon-btn" data-a="chkMove" data-id="${c.id}" data-d="-1" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn" data-a="chkMove" data-id="${c.id}" data-d="1" aria-label="Move down" ${i < L.length - 1 ? '' : 'disabled'}>↓</button><button class="icon-btn" data-a="chkDel" data-id="${c.id}" aria-label="Remove ${esc(c.name)}">${ic('x', 12)}</button></span>
+      ${c.days === 'week' ? `<div class="ckwd" role="group" aria-label="Days for ${esc(c.name)}">${WD_ORDER.map((d) => `<button class="ckwdb ${wdaysOf(c).includes(d) ? 'on' : ''}" data-a="chkDay" data-id="${c.id}" data-d="${d}" aria-pressed="${wdaysOf(c).includes(d)}" aria-label="${DOW[d]}">${DOW[d].slice(0, 2)}</button>`).join('')}<span class="tsub">${esc(wdLabel(c))}</span></div>` : ''}</div>`).join('')}
     <div class="row-flex ckadd"><input class="inp" id="chkNew" placeholder="New item, e.g. Floss, Read 20 pages" style="flex:1"><button class="btn primary sm" data-a="chkAdd">Add</button></div></div>`;
   return `<div class="whead2"><div><span class="tk">Checklist</span><h1 class="th1 big">${isToday ? 'Today' : DOW[parseKey(k).getDay()]}, ${longDate(k)}</h1></div>${dateNav('kNav', isToday ? 'Today' : 'Go to today')}</div>
   <div class="ckpage"><div class="tcol">${main}</div><div class="tcol">${hist}${edit}</div></div>`;
@@ -2324,6 +2341,7 @@ A.chk = (el) => {
   save(); render();
 };
 A.chkAdd = () => { const f = $('#chkNew'), n = f && f.value.trim(); if (!n) { if (f) f.focus(); return; } DB.checklist = DB.checklist || []; DB.checklist.push({ id: uid(), name: n, times: 1, days: 'all' }); save(); render(); const g = $('#chkNew'); if (g) g.focus(); };
+A.chkDay = (el) => { const c = (DB.checklist || []).find((x) => x.id === el.dataset.id); if (!c) return; const d = +el.dataset.d, w = wdaysOf(c).slice(); const i = w.indexOf(d); if (i >= 0) w.splice(i, 1); else w.push(d); c.wdays = w.sort(); save(); render(); };
 A.chkDel = (el) => { DB.checklist = (DB.checklist || []).filter((c) => c.id !== el.dataset.id); save(); render(); };
 A.addAbMachine = () => { const ex = exByName(AB_MACHINE, 'Abs', 'weights'); pickForDay(ex.id); save(); render(); toast('Ab machine added'); };
 A.addCardio = (el) => { ui.ckind = el.dataset.k; render(); const f = $('#cMin'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } };
